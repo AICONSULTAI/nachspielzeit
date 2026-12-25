@@ -16,6 +16,11 @@ export const DEADZONE = 0.18;
 export const STICK_RADIUS = 56; // Touch: Weg in CSS-Pixeln für volle Auslenkung
 export const TAP_MS = 230, TAP_PX = 12; // kürzer und ruhiger als das ist ein Tipp, auch links
 const STICK_SIDE = 0.45;         // so breit ist links die Zone für den Fahrdaumen
+const WHEEL_DEAD = 14;           // Zielrad: so weit muss der Daumen vom Anker weg, damit der Turm folgt
+const WHEEL_CATCH = 1.7;         // so weit um das Rad herum greift es noch (Vielfaches des Halbmessers)
+const WHEEL_TAP_MS = 400;        // länger ruhig aufgelegt ist kein Tipp mehr
+const SETTLE_MS = 50, SETTLE = 0.2;
+const AIM_KEEP = 20;             // so viele Bilder nach dem Loslassen geht die Richtung noch mit hinaus, falls ein Paket fehlt
 const CANCEL = 0.9;              // Finger zurück auf den eigenen Panzer gezogen: kein Schuss
 
 // Tasten, die das Spiel benutzt. Nur für diese wird preventDefault gerufen, und nur wenn aktiv.
@@ -107,7 +112,10 @@ const TOUCH_CSS = `
 .nsz-touch .nsz-stick.rest{display:block;opacity:.45}
 .nsz-touch .nsz-knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;
   background:rgba(243,246,238,.75)}
-.nsz-touch .nsz-mine{position:absolute;right:18px;bottom:18px;width:76px;height:76px;min-width:64px;min-height:64px;border-radius:50%;
+.nsz-touch .nsz-wheel{position:absolute;right:16px;bottom:16px;width:128px;height:128px;box-sizing:border-box;border-radius:50%;
+  border:2px solid rgba(243,246,238,.6);background:rgba(16,35,59,.38);pointer-events:none}
+.nsz-touch .nsz-gun{position:absolute;inset:0}
+.nsz-touch .nsz-mine{position:absolute;right:18px;bottom:160px;width:76px;height:76px;min-width:64px;min-height:64px;border-radius:50%;
   border:2px solid rgba(243,246,238,.7);background:rgba(16,35,59,.55);color:#f3f6ee;font:700 15px/1 system-ui,sans-serif;
   pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 .nsz-touch .nsz-mine.down{background:rgba(255,207,51,.85);color:#10233b}
@@ -124,8 +132,7 @@ function isCoarsePointer() {
   }
 }
 
-const TOUCH_LABELS = { move: 'Linker Daumen', aim: 'Finger aufs Feld', fire: 'Tippen oder loslassen', mine: 'Mine-Knopf' };
-const STICK_LABELS = { move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' };
+const TOUCH_LABELS = { move: 'Linker Daumen', aim: 'Zielrad rechts', fire: 'Loslassen oder tippen', mine: 'Mine-Knopf' };
 
 /** Beschriftung für einen Mitspieler mit eigenem Bild: kind 'phone' | 'pc', Platz 0..3. */
 export function viewLabels(kind, i) {
@@ -142,10 +149,11 @@ export function viewLabels(kind, i) {
  * getPlayer(playerId) -> {x, y} | null.
  * touchContainer: Element, in dem Stick und Mine-Knopf entstehen (nur bei Touch).
  * toStage(clientX, clientY) -> {x, y}: Bildschirmpunkt in Pixeln der Bühne (sie kann am hochkant gehaltenen Handy gedreht sein).
- * Touch gibt es in zwei Arten: 'tap' (auf das Feld tippen schießt dorthin, halten und ziehen zielt, loslassen schießt)
- * und 'sticks' (rechter Stick zielt, halten schießt).
+ * tilt: Stauchung des schräg gesehenen Felds in der Senkrechten, damit Zielrad und Ziellinie auf dem Schirm gleich laufen.
+ * Touch: links fahren. Rechts neben dem Feld liegt das Zielrad: ziehen dreht den Turm, loslassen schießt, zurück zur Mitte bricht
+ * ab, antippen schießt geradeaus. Aufs Feld tippen schießt dorthin, halten und ziehen zielt, loslassen schießt.
  */
-export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled, toStage = (x, y) => ({ x, y }) } = {}) {
+export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled, toStage = (x, y) => ({ x, y }), tilt = 1 } = {}) {
   const down = new Set();                          // gehaltene KeyboardEvent.code
   const hits = new Set();                          // seit dem letzten Lesen gedrückt, auch wenn schon wieder losgelassen
   const mouse = { left: false, right: false, known: false, x: 0, y: 0, hit: false, hitRight: false };
@@ -165,11 +173,11 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   // Touch
   let touchEnabledFlag = touchEnabled === undefined ? (!!touchContainer && isCoarsePointer()) : !!touchEnabled;
   const touchVisible = () => !!touchContainer && touchEnabledFlag;
-  const sticks = {
-    left: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, at: 0, far: 0 },
-    right: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, lastAim: null },
-  };
-  const touch = { mode: 'tap', mineId: null, mineEl: null, root: null, mined: false, aimId: null, point: null, shot: false, seat: null, driven: false };
+  const stick = { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, at: 0, far: 0 };
+  // Zielrad: ax, ay Anker; turned: der Daumen hat gedreht; out: er steht gerade außerhalb der Mitte; log: letzte Richtungen
+  const wheel = { id: null, ax: 0, ay: 0, at: 0, aim: null, turned: false, out: false, log: [] };
+  // left, right: Kanten des Felds; daneben wird nicht aufs Feld getippt
+  const touch = { mineId: null, mineEl: null, wheel: null, gun: null, root: null, mined: false, aimId: null, point: null, shot: false, seat: null, driven: false, keep: 0, left: -Infinity, right: Infinity };
 
   function emitJoin(deviceId) {
     if (!lobby) return;
@@ -181,9 +189,8 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     hits.clear();
     mouse.left = false;
     mouse.right = mouse.hitRight = false;
-    sticks.left.id = null;
-    sticks.right.id = null;
-    sticks.right.lastAim = null;
+    stick.id = wheel.id = wheel.aim = null;
+    touch.keep = 0;
     mouse.hit = false;
     touch.mineId = touch.aimId = null;
     touch.shot = touch.mined = false;
@@ -274,16 +281,15 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     const root = document.createElement('div');
     root.className = 'nsz-touch';
     root.setAttribute('aria-hidden', 'true');
-    for (const side of ['left', 'right']) {
-      const st = document.createElement('div');
-      st.className = 'nsz-stick';
-      const kn = document.createElement('div');
-      kn.className = 'nsz-knob';
-      st.appendChild(kn);
-      root.appendChild(st);
-      sticks[side].el = st;
-      sticks[side].knob = kn;
-    }
+    const box = (cls, parent) => {
+      const n = document.createElement('div');
+      n.className = cls;
+      return parent.appendChild(n);
+    };
+    stick.el = box('nsz-stick', root);
+    stick.knob = box('nsz-knob', stick.el);
+    touch.wheel = box('nsz-wheel', root);
+    touch.gun = box('nsz-gun', touch.wheel);
     const mine = document.createElement('button');
     mine.type = 'button';
     mine.className = 'nsz-mine';
@@ -304,27 +310,55 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     if (!touch.root) return;
     touch.root.classList.toggle('on', touchVisible());
     touch.mineEl.classList.toggle('down', touch.mineId !== null);
-    for (const side of ['left', 'right']) {
-      const s = sticks[side];
-      if (!s.el) continue;
-      const on = s.id !== null;
-      s.el.classList.toggle('on', on);
-      // ruhender Stick zeigt, wo gefahren wird (Lage in der Style-Datei)
-      s.el.classList.toggle('rest', !on && side === 'left' && !touch.driven);
-      if (!on) { s.el.style.left = s.el.style.top = s.knob.style.transform = ''; continue; }
-      s.el.style.left = s.ax + 'px';
-      s.el.style.top = s.ay + 'px';
-      // Knopf innerhalb des Kreises begrenzen
-      const dx = s.x - s.ax, dy = s.y - s.ay;
-      const m = Math.hypot(dx, dy);
-      const k = m > STICK_RADIUS ? STICK_RADIUS / m : 1;
-      s.knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-    }
+    touch.wheel.classList.toggle('held', wheel.id !== null);
+    touch.wheel.classList.toggle('off', wheel.id !== null && wheel.turned && !wheel.out);
+    const { el, knob } = stick, on = stick.id !== null;
+    el.classList.toggle('on', on);
+    // ruhender Stick zeigt, wo gefahren wird (Lage in der Style-Datei)
+    el.classList.toggle('rest', !on && !touch.driven);
+    if (!on) { el.style.left = el.style.top = knob.style.transform = ''; return; }
+    el.style.left = stick.ax + 'px';
+    el.style.top = stick.ay + 'px';
+    // Knopf innerhalb des Kreises begrenzen
+    const dx = stick.x - stick.ax, dy = stick.y - stick.ay;
+    const m = Math.hypot(dx, dy);
+    const k = m > STICK_RADIUS ? STICK_RADIUS / m : 1;
+    knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  }
+  // Das Rohr auf dem Rad zeigt immer dorthin, wohin der eigene Turm schaut
+  function drawGun() {
+    const p = touch.seat === null ? null : getPlayer(touch.seat);
+    if (!touch.gun || !Number.isFinite(p?.aim)) return;
+    const turn = `rotate(${Math.atan2(Math.sin(p.aim) * tilt, Math.cos(p.aim)).toFixed(3)}rad)`;
+    if (touch.gun.style.transform !== turn) touch.gun.style.transform = turn;
   }
 
   // Uhrzeit der Berührung selbst, nicht der Verarbeitung: zählt auch an langsamen Handys richtig
   const stamp = (e) => e.timeStamp || 0;
   function aimAt(x, y) { touch.point = screenToField(x, y); }
+
+  // Mitte und Halbmesser des Zielrads in Pixeln der Bühne
+  function wheelAt() {
+    const el = touch.wheel, r = (el?.offsetWidth || 100) / 2;
+    return { r, x: (el?.offsetLeft || 0) + r, y: (el?.offsetTop || 0) + r };
+  }
+  /** Daumen auf dem Rad: weit genug vom Anker weg dreht er den Turm, zurück am Anker heißt „doch nicht schießen". */
+  function turnWheel(x, y, t) {
+    const dx = x - wheel.ax, dy = y - wheel.ay;
+    wheel.out = Math.hypot(dx, dy) >= WHEEL_DEAD;
+    if (!wheel.out) return;
+    wheel.turned = true;
+    wheel.aim = Math.atan2(dy / tilt, dx);         // das Feld ist schräg zu sehen: die Ziellinie läuft auf dem Schirm genau wie der Daumen
+    wheel.log.push([t, wheel.aim]);
+    if (wheel.log.length > 24) wheel.log.shift();
+  }
+  // Beim Abheben rollt der Daumen ein Stück weg. Es gilt die Richtung von kurz davor, außer er wollte wirklich noch weiter.
+  function settled(t) {
+    const was = wheel.log.findLast(([at]) => at <= t - SETTLE_MS);
+    if (!was) return wheel.aim;
+    const d = Math.atan2(Math.sin(wheel.aim - was[1]), Math.cos(wheel.aim - was[1]));
+    return Math.abs(d) < SETTLE ? was[1] : wheel.aim;
+  }
 
   function onTouchDown(e) {
     if (disposed || e.pointerType !== 'touch' || !touchVisible()) return;
@@ -336,46 +370,46 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       return;
     }
     if (!active) return;
+    e.preventDefault();
     const { x, y } = toStage(e.clientX, e.clientY);
     const width = touchContainer.clientWidth || touchContainer.getBoundingClientRect().width;
-    const tapping = touch.mode === 'tap';
-    let side = x < width * (tapping ? STICK_SIDE : 0.5) ? 'left' : 'right';
-    // fährt der linke Daumen schon, zielt jeder weitere Finger, auch links
-    if (tapping && side === 'left' && sticks.left.id !== null) side = 'right';
-    if (tapping && side === 'right') {
-      if (touch.aimId !== null) return;
-      touch.aimId = e.pointerId;
-      aimAt(x, y);
-      e.preventDefault();
+    const w = wheelAt(), off = Math.hypot(x - w.x, y - w.y);
+    if (off < w.r * WHEEL_CATCH || x > touch.right) {  // Rad, und der ganze Streifen neben dem Feld
+      if (wheel.id !== null) return;
+      // am Rand angefasst gilt gleich die Richtung von der Mitte aus, sonst zählt der Weg des Daumens
+      const rim = off > w.r * 0.55 && off < w.r * WHEEL_CATCH;
+      Object.assign(wheel, { id: e.pointerId, ax: rim ? w.x : x, ay: rim ? w.y : y, at: stamp(e), aim: null, turned: false, out: false, log: [] });
+      touch.point = null;
+      touch.keep = 0;
+      turnWheel(x, y, stamp(e));
+      drawTouch();
       return;
     }
-    const s = sticks[side];
-    if (s.id !== null) return;
-    s.id = e.pointerId;
-    s.ax = s.x = x;
-    s.ay = s.y = y;
-    s.at = stamp(e);
-    s.far = 0;
+    // fährt der linke Daumen schon, zielt jeder weitere Finger, auch links
+    if (x >= width * STICK_SIDE || stick.id !== null) {
+      if (touch.aimId !== null || wheel.id !== null) return;
+      touch.aimId = e.pointerId;
+      aimAt(x, y);
+      return;
+    }
+    Object.assign(stick, { id: e.pointerId, ax: x, ay: y, x, y, at: stamp(e), far: 0 });
     drawTouch();
-    e.preventDefault();
   }
   function onTouchMove(e) {
     if (e.pointerType !== 'touch') return;
     const { x, y } = toStage(e.clientX, e.clientY);
     if (touch.aimId === e.pointerId) { aimAt(x, y); return; }
-    for (const side of ['left', 'right']) {
-      const s = sticks[side];
-      if (s.id !== e.pointerId) continue;
-      s.x = x;
-      s.y = y;
-      const d = Math.hypot(x - s.ax, y - s.ay);
-      s.far = Math.max(s.far, d);
-      if (side === 'left' && d > STICK_RADIUS / 2) touch.driven = true;
-      // läuft der Daumen weiter, wandert der Stick mit: Umkehren greift sofort
-      const over = d - STICK_RADIUS * 1.2;
-      if (over > 0) { s.ax += (x - s.ax) / d * over; s.ay += (y - s.ay) / d * over; }
-      drawTouch();
-    }
+    if (wheel.id === e.pointerId) { turnWheel(x, y, stamp(e)); drawTouch(); return; }
+    if (stick.id !== e.pointerId) return;
+    stick.x = x;
+    stick.y = y;
+    const d = Math.hypot(x - stick.ax, y - stick.ay);
+    stick.far = Math.max(stick.far, d);
+    if (d > STICK_RADIUS / 2) touch.driven = true;
+    // läuft der Daumen weiter, wandert der Stick mit: Umkehren greift sofort
+    const over = d - STICK_RADIUS * 1.2;
+    if (over > 0) { stick.ax += (x - stick.ax) / d * over; stick.ay += (y - stick.ay) / d * over; }
+    drawTouch();
   }
   function onTouchUp(e) {
     if (e.pointerType !== 'touch') return;
@@ -386,13 +420,18 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       const back = p && Math.hypot(touch.point.x - p.x, touch.point.y - p.y) < CANCEL;
       if (lifted && !back) touch.shot = true;
     }
-    for (const side of ['left', 'right']) {
-      const s = sticks[side];
-      if (s.id !== e.pointerId) continue;
-      s.id = null;
-      if (side === 'right') s.lastAim = null;
-      else if (touch.mode === 'tap' && lifted && active && s.far < TAP_PX && stamp(e) - s.at < TAP_MS) { // kurz angetippt statt gefahren
-        aimAt(s.x, s.y);
+    if (wheel.id === e.pointerId) {
+      wheel.id = null;
+      if (lifted && active && (wheel.turned ? wheel.out : stamp(e) - wheel.at < WHEEL_TAP_MS)) {
+        touch.shot = true;                           // nur angetippt: Schuss dorthin, wohin das Rohr gerade zeigt
+        if (wheel.turned) wheel.aim = settled(stamp(e));
+      }
+      touch.keep = AIM_KEEP;
+    }
+    if (stick.id === e.pointerId) {
+      stick.id = null;
+      if (lifted && active && stick.far < TAP_PX && stick.ax >= touch.left && stamp(e) - stick.at < TAP_MS) { // kurz aufs Feld getippt statt gefahren
+        aimAt(stick.x, stick.y);
         touch.shot = true;
       }
     }
@@ -402,27 +441,18 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
 
   function touchInput(playerId = null) {
     if (playerId !== null) touch.seat = playerId;
-    const L = sticks.left;
-    const R = sticks.right;
     let mx = 0, my = 0;
-    if (L.id !== null) {
-      const v = radialDeadzone((L.x - L.ax) / STICK_RADIUS, (L.y - L.ay) / STICK_RADIUS);
+    if (stick.id !== null) {
+      const v = radialDeadzone((stick.x - stick.ax) / STICK_RADIUS, (stick.y - stick.ay) / STICK_RADIUS);
       mx = v.x; my = v.y;
     }
-    const mine = touch.mineId !== null || touch.mined;
-    if (touch.mode === 'tap') {
-      const p = touch.point && playerId !== null ? getPlayer(playerId) : null;
-      const tap = touch.shot;
-      return { mx, my, aim: p ? angleBetween(p.x, p.y, touch.point.x, touch.point.y) : null, autoAim: false, fire: tap, tap, mine };
+    let aim = null;                                  // null: der Turm bleibt, wie er steht
+    if (wheel.id !== null || touch.keep > 0) aim = wheel.aim;
+    else if (touch.point && playerId !== null) {
+      const p = getPlayer(playerId);
+      if (p) aim = angleBetween(p.x, p.y, touch.point.x, touch.point.y);
     }
-    let aim = null;
-    const fire = R.id !== null;               // Halten schießt, Loslassen nicht
-    if (fire) {
-      const v = radialDeadzone((R.x - R.ax) / STICK_RADIUS, (R.y - R.ay) / STICK_RADIUS);
-      if (v.x !== 0 || v.y !== 0) R.lastAim = Math.atan2(v.y, v.x);
-      aim = R.lastAim;
-    }
-    return { mx, my, aim, autoAim: aim === null, fire, mine };
+    return { mx, my, aim, autoAim: false, fire: touch.shot, tap: touch.shot, mine: touch.mineId !== null || touch.mined };
   }
 
   // ----- Gamepads -----
@@ -477,6 +507,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       prevFire[dev] = fire;
     }
 
+    if (touchVisible()) drawGun();
     const t = touchVisible() ? touchInput() : null;
     const tf = !!(t && t.fire);
     if (risingEdge(prevFire.touch, tf)) emitJoin('touch');
@@ -527,6 +558,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
         if (!touchVisible()) return neutral();
         const t = touchInput(playerId);
         touch.shot = touch.mined = false;            // ein Schuss oder eine Mine je Tipp
+        if (touch.keep > 0) touch.keep--;
         return t;
       }
       case 'bot':
@@ -545,30 +577,30 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     }
   }
 
-  /** Punkt auf dem Feld, auf den dieses Gerät zeigt (Maus oder Finger), sonst null. strong: der Finger zielt gerade. */
+  /** Punkt auf dem Feld, auf den dieses Gerät zeigt (Maus oder Finger), sonst null. strong: der Finger zielt gerade. { ray }: das Zielrad gibt nur eine Richtung vor. */
   function pointerFor(deviceId) {
     if (deviceId === 'own') return pointerFor(lastUsed ?? (touchVisible() ? 'touch' : padStates[0] ? '' : 'mouse'));
-    if (deviceId === 'touch') return touch.mode === 'tap' && touch.point ? { ...touch.point, strong: touch.aimId !== null } : null;
+    if (deviceId === 'touch') return touch.point ? { ...touch.point, strong: touch.aimId !== null } : wheel.id !== null && wheel.out ? { ray: true } : null;
+    if (/^phone/.test(deviceId || '')) return remoteInput(Number(deviceId.slice(5)))?.aim != null ? { ray: true } : null; // Controller zielt gerade
     if (deviceId !== 'mouse' || !mouse.known) return null;
     const { x, y } = toStage(mouse.x, mouse.y);
     return screenToField(x, y);
   }
 
   function labels(deviceId) {
-    const touchLabels = touch.mode === 'tap' ? TOUCH_LABELS : STICK_LABELS;
     const L = {
       mouse: { name: 'Maus & WASD', move: 'WASD', aim: 'Maus', fire: 'Linke Taste', mine: 'Leertaste / rechte Taste' },
       arrows: { name: 'Pfeiltasten', move: 'Pfeiltasten', aim: 'Automatisch', fire: 'Enter', mine: 'Rechte Umschalt' },
       ijkl: { name: 'IJKL', move: 'I J K L', aim: 'Automatisch', fire: 'O', mine: 'U' },
-      touch: { name: 'Touchscreen', ...touchLabels },
+      touch: { name: 'Touchscreen', ...TOUCH_LABELS },
       bot: { name: 'Bot', move: 'KI', aim: 'KI', fire: 'KI', mine: 'KI' },
       own: touchVisible()
-        ? { name: 'Dieses Gerät', ...touchLabels }
+        ? { name: 'Dieses Gerät', ...TOUCH_LABELS }
         : { name: 'Dieses Gerät', move: 'WASD / Pfeiltasten', aim: 'Maus', fire: 'Linke Taste / Enter', mine: 'Leertaste / rechte Taste' },
     };
     for (let i = 0; i < 4; i++) {
       L['pad' + i] = { name: `Controller ${i + 1}`, move: 'Linker Stick', aim: 'Rechter Stick', fire: 'RT oder A', mine: 'LT oder B' };
-      L['phone' + i] = { name: `Handy ${i + 1}`, ...STICK_LABELS };
+      L['phone' + i] = { name: `Handy ${i + 1}`, ...TOUCH_LABELS };
     }
     // Mitspieler mit eigenem Bild heißen nach ihrem Gerät
     const m = /^phone([0-3])$/.exec(deviceId || '');
@@ -618,12 +650,8 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       touchEnabledFlag = !!on;
       drawTouch();
     },
-    /** 'tap' oder 'sticks', siehe oben. */
-    setTouchMode(mode) {
-      touch.mode = mode === 'sticks' ? 'sticks' : 'tap';
-      touch.point = null;
-      releaseAll();
-    },
+    /** Linke und rechte Kante des Felds in Pixeln der Bühne. Rechts daneben gehört alles zum Zielrad. */
+    setField(left, right) { touch.left = left; touch.right = right; },
     /** Entfernt alle Listener und das Touch-DOM. */
     dispose() {
       disposed = true;

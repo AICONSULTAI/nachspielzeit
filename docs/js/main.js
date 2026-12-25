@@ -1,9 +1,10 @@
 // Zustandsautomat lobby → game → end, feste Schrittweite, Eingaben und Ereignisse.
 import { createGame, restartMission, step, drainEvents } from './sim.js';
-import { botInput } from './ai.js';
+import { botInput, aimEnd } from './ai.js';
 import { MISSIONS, FIRST_RUN, enemyTypes } from './levels.js';
 import { ENEMY, ROCKETS, ROCKET_KINDS } from './types.js';
 import { createRenderer } from './render.js';
+import { ELEVATION } from './render/camera.js';
 import { createAudio } from './audio.js';
 import { createInput, viewLabels } from './input.js';
 import { createRemote, createLink, normalizeCode } from './remote.js';
@@ -32,7 +33,6 @@ const prefs = {
   music: saved.music !== false,
   reached: Math.max(0, Math.min(MISSIONS.length - 1, saved.reached | 0)),
   open: !!saved.open,           // Einsatz 21 bis 100 freigespielt
-  touch: saved.touch === 'sticks' ? 'sticks' : 'tap',
   arms: Math.max(0, Math.min(ROCKET_KINDS.length, saved.arms | 0)),    // so viele Raketenarten sind freigeschaltet
   known: Math.max(0, Math.min(ROCKET_KINDS.length, saved.known | 0)),  // und so viele schon erklärt
 };
@@ -252,11 +252,25 @@ function placeBar() {
   const touching = !touchLayer.hidden, onTop = touching || coarse.matches;
   const bar = Math.max(50, 3 * parseFloat(getComputedStyle(document.documentElement).fontSize)) + 8;
   const w = stage.clientWidth, h = stage.clientHeight;
-  const where = onTop && h <= 560 && w >= h * 1.6 ? 'corners' : onTop ? 'top' : 'bottom';
+  const where = onTop && h <= 560 && w >= h * (touching ? 1.4 : 1.6) ? 'corners' : onTop ? 'top' : 'bottom';
   document.body.dataset.bar = where;
-  if (where === 'corners') renderer.setInsets(5 + safe('t'), 5 + safe('b'), safe('l') + 66, safe('r') + 74);
-  else if (where === 'top') renderer.setInsets(bar + safe('t'), (touching ? 100 : 8) + safe('b'));
+  if (where === 'corners') renderer.setInsets(5 + safe('t'), 5 + safe('b'), safe('l') + 66, touching ? Math.max(84, safe('r') + 40) : safe('r') + 74);
+  else if (where === 'top') renderer.setInsets(bar + safe('t'), (touching ? 150 : 8) + safe('b'));
   else renderer.setInsets(8, bar);
+  placeThumbs();
+}
+// Das Zielrad liegt neben dem Feld, damit der Daumen nichts verdeckt, und darüber (oder daneben) die Mine
+function placeThumbs() {
+  if (touchLayer.hidden) return;
+  const { left, right } = renderer.fieldEdges(), w = stage.clientWidth, h = stage.clientHeight;
+  const beside = document.body.dataset.bar === 'corners', strip = w - right;
+  const d = beside ? Math.max(84, Math.min(132, strip - 8 - safe('r') * 0.3)) : 128, r = d / 2;
+  const x = beside ? Math.max(r + 4, Math.min(strip - r - 4, r + 4 + safe('r') * 0.5)) : r + 16 + safe('r');
+  const y = safe('b') + (beside ? Math.max(r + 6, Math.min(h * 0.26, h - 150 - r)) : r + 11);
+  for (const [k, v] of [['--wd', d], ['--wx', x], ['--wy', y]]) touchLayer.style.setProperty(k, `${Math.round(v)}px`);
+  const seat = client ? client.lobby.seat : seats.findIndex((s) => s?.device === 'touch');
+  touchLayer.style.setProperty('--p', COLORS[seat] || COLORS[0]);
+  if (beside) input.setField(left, right); else input.setField(-Infinity, Infinity);
 }
 
 function setState(s) {
@@ -337,9 +351,7 @@ function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMi
 let hints = 0;
 // Die Tasten für die ersten zwei Ansagen: [Taste, was sie tut]
 function controlHints() {
-  if (!touchLayer.hidden && prefs.touch === 'tap') {
-    return [['Links ziehen', 'fahren'], ['Aufs Feld tippen', 'schießen'], ['Halten und ziehen', 'genau zielen'], ['Mine-Knopf', 'Mine legen']];
-  }
+  if (!touchLayer.hidden) return [['Links ziehen', 'fahren'], ['Rad rechts drehen', 'zielen'], ['Loslassen', 'schießen'], ['Mine-Knopf', 'Mine legen']];
   const here = client ? ['own'] : seats.filter((s) => s && s.device !== 'bot' && !s.device.startsWith('phone')).map((s) => s.device);
   const L = here.map((id) => input.labels(id));
   if (L.length > 1) return L.map((l) => [l.mine, `Mine (${l.name})`]);
@@ -349,6 +361,7 @@ function controlHints() {
 function missionBegins() {
   const i = game.missionIndex;
   renderer.loadMission(game);
+  placeThumbs(); // hohe Klötze ändern den Maßstab
   ui.cleared(null); ui.failed(null);
   // Neue Feinde haben Vorrang, sonst einmal sagen, was in der Kiste liegt
   const types = game.enemies.map((e) => e.type);
@@ -458,7 +471,7 @@ function showEnd() {
 /* ---------- Pause ---------- */
 function pauseModel() {
   return {
-    sfx: prefs.sfx, music: prefs.music, client: !!client, away: !!client?.lobby.away, touch: touchLayer.hidden ? null : prefs.touch,
+    sfx: prefs.sfx, music: prefs.music, client: !!client, away: !!client?.lobby.away,
     seats: (client ? client.lobby.seats : seats).map((s, i) => s && { i, bot: s.device === 'bot', label: mine(i) ? { ...labelsFor(s.device), name: 'Du' } : labelsFor(s.device) }).filter(Boolean),
   };
 }
@@ -958,6 +971,12 @@ function pointers() {
     const p = game?.players[i];
     if (state !== 'game' || paused || !p?.alive || !atThisScreen(i)) { renderer.setPointer(i, null); continue; }
     const at = input.pointerFor?.(client ? 'own' : seats[i].device, i);
+    // Zielrad: Linie bis zur Wand, damit man die Richtung genau sieht, ohne dass der Finger im Weg ist
+    if (at?.ray) {
+      const end = aimEnd(game, p, p.aim), d = Math.max(1.7, Math.hypot(end.x - p.x, end.y - p.y)); // direkt vor der Wand: Kreuz nicht auf den eigenen Panzer
+      renderer.setPointer(i, { x: p.x + Math.cos(p.aim) * d, y: p.y + Math.sin(p.aim) * d, strong: true });
+      continue;
+    }
     renderer.setPointer(i, at || { x: p.x + Math.cos(p.aim) * 3.6, y: p.y + Math.sin(p.aim) * 3.6 });
   }
 }
@@ -1037,7 +1056,6 @@ function boot() {
     phones: openPhones,
     share,
     homeOpen, homeSolo, homeBack,
-    touchMode: () => { prefs.touch = prefs.touch === 'tap' ? 'sticks' : 'tap'; save(); input.setTouchMode(prefs.touch); showPause(); },
     remoteClose: closePhones,
     pause: () => togglePause(true),
     resume: () => togglePause(false),
@@ -1066,8 +1084,8 @@ function boot() {
     getPlayer: (id) => game?.players[id] ?? null,
     touchContainer: touchLayer,
     toStage,
+    tilt: Math.sin(ELEVATION),
   });
-  input.setTouchMode(prefs.touch);
   if (coarse.matches) document.body.dataset.phone = '';
   input.onJoin(onJoin);
   input.onPause(() => togglePause());

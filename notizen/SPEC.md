@@ -137,6 +137,9 @@ Geschosse nahe am eigenen Panzer erscheinen in der Gegenwart, weit entfernte mit
 
 - `#stage` ist die Bühne. Hochkant im Spiel wird sie per CSS um 90° gedreht (`.turned`), `toStage()` rechnet Berührungen um.
   Größen richten sich nach der Bühne (`@container stage`, `cqw`, `cqh`), nicht nach dem Fenster.
-- `[data-bar="corners"]`: Anzeige links am Rand, Pause rechts oben, Mine rechts unten. Das Feld nutzt die ganze Höhe.
-- Finger: Ziehen links fährt, der Stick folgt dem Daumen. Kurzer Tipp überall schießt dorthin. Halten rechts zielt, Loslassen
-  schießt. `setTouchMode('sticks')` schaltet auf zwei Daumensticks.
+- `[data-bar="corners"]`: Anzeige links am Rand, Pause rechts oben, rechts unten Zielrad und Mine neben dem Feld
+  (`placeThumbs`). Das Feld nutzt die ganze Höhe.
+- Finger: Ziehen links fährt, der Stick folgt dem Daumen. Zielrad: am Rand angefasst gilt die Richtung von der Mitte aus, sonst
+  der Weg des Daumens. Loslassen schießt, zurück zum Anker nicht, kurzer Tipp in die Mitte schießt geradeaus, der Turm bleibt
+  danach stehen. `tilt` gleicht die schräge Sicht aus: Ziellinie und Daumen laufen auf dem Schirm gleich. Beim Abheben gilt die
+  Richtung von 50 ms davor. Tipp aufs Feld schießt dorthin, halten und ziehen zielt. `pad.html` folgt denselben Regeln.

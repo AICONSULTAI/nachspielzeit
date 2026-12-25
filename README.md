@@ -66,12 +66,12 @@ Wer darüberfährt, hat sie geladen, und die nächsten Schüsse sind Raketen.
 | Pfeiltasten | Pfeile | automatisch | Enter | rechte Umschalttaste |
 | IJKL | I J K L | automatisch | O | U |
 | Gamepad (bis zu 4) | linker Stick | rechter Stick | RT oder A | LT oder B |
-| Handy und Tablet | linker Daumen | aufs Feld tippen, oder rechts halten und ziehen | tippen, oder loslassen | Minen-Knopf |
-| Handy nur als Controller | linker Daumen | rechter Daumen | rechten Daumen halten | Minen-Knopf |
+| Handy und Tablet | linker Daumen | Zielrad rechts drehen | loslassen, oder antippen | Minen-Knopf |
+| Handy nur als Controller | linker Daumen | rechter Daumen | loslassen, oder antippen | Minen-Knopf |
 
-Am Handy schießt ein Tipp genau dorthin, wo der Finger das Feld trifft. Wer genauer zielen will, hält rechts den Finger,
-zieht die Ziellinie und lässt los. Zurück auf den eigenen Panzer gezogen, fällt kein Schuss. In der Pause lässt sich auf
-zwei Daumensticks umschalten.
+Am Handy liegt rechts neben dem Feld das Zielrad, der Daumen verdeckt also nichts. Drehen richtet den Turm in alle
+Richtungen aus, die Ziellinie reicht dabei bis zur nächsten Wand. Loslassen schießt, zurück zur Mitte gezogen fällt kein
+Schuss, und ein Tipp in die Mitte schießt noch einmal in dieselbe Richtung. Ein Tipp aufs Feld schießt weiterhin dorthin.
 
 Beitreten: in der Aufstellung die Feuertaste des Geräts drücken. Freie Plätze kann die KI übernehmen. Pause:
 Escape, P oder Start am Gamepad.

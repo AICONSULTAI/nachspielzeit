@@ -255,15 +255,22 @@ thead th { font-weight: 500; color: var(--soft); }
 [data-bar="corners"] #touch .nsz-stick.rest { left: calc(var(--sl) + 35px); top: calc(100% - 48px - var(--sb)); }
 #touch .nsz-stick { border: 4px solid rgb(255 250 240 / 0.9); background: rgb(58 42 28 / 0.2); }
 #touch .nsz-knob { background: var(--paper); box-shadow: 0 4px 0 rgb(58 42 28 / 0.35); }
-/* Minenknopf unten mittig */
-#touch .nsz-mine { right: auto; left: 50%; translate: -50% 0; bottom: max(16px, var(--sb)); width: 76px; height: 76px; border: 0; background: var(--paper); color: var(--ink); box-shadow: 0 6px 0 var(--wood); font: 400 1.2rem/1 var(--title); }
+/* Zielrad: Größe und Lage setzt main.js (placeThumbs). Das Rohr zeigt, wohin der eigene Turm schaut. */
+#touch .nsz-wheel { box-sizing: border-box; right: calc(var(--wx) - var(--wd) / 2); bottom: calc(var(--wy) - var(--wd) / 2); width: var(--wd); height: var(--wd); border: 4px solid rgb(255 250 240 / 0.9); background: rgb(58 42 28 / 0.2); }
+#touch .nsz-wheel.held { background: rgb(58 42 28 / 0.34); }
+#touch .nsz-gun::before, #touch .nsz-gun::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; border: 3px solid var(--ink); background: var(--p); }
+#touch .nsz-gun::before { width: 44%; height: 17%; translate: 0 -50%; border-radius: 5px; }
+#touch .nsz-gun::after { width: 40%; height: 40%; translate: -50% -50%; border-radius: 50%; }
+#touch .nsz-wheel.off .nsz-gun { opacity: 0.35; }
+/* Minenknopf links neben dem Rad, am Handy quer darüber */
+#touch .nsz-mine { right: calc(var(--wx) + var(--wd) / 2 + 18px); bottom: calc(var(--wy) - 38px); width: 76px; height: 76px; border: 0; background: var(--paper); color: var(--ink); box-shadow: 0 6px 0 var(--wood); font: 400 1.2rem/1 var(--title); }
 /* zwei Scheiben im Knopf: so viele Minen kann man noch legen */
 #touch .nsz-mine::after { content: ""; display: block; width: 32px; height: 12px; margin: 5px auto 0; --a: #f2c318; --b: #f2c318;
   background: radial-gradient(circle, var(--a) 3.6px, var(--ink) 4.2px 5.4px, transparent 6px) 0 0 / 16px 12px no-repeat, radial-gradient(circle, var(--b) 3.6px, var(--ink) 4.2px 5.4px, transparent 6px) 16px 0 / 16px 12px no-repeat; }
 #touch .nsz-mine:is([data-left="1"], [data-left="0"])::after { --b: transparent; }
 #touch .nsz-mine[data-left="0"]::after { --a: transparent; }
 #touch .nsz-mine[data-left="0"] { color: #8d8273; }
-#touch .nsz-mine.down { background: #ecd2a4; box-shadow: 0 2px 0 var(--wood-dark); translate: -50% 4px; }
+#touch .nsz-mine.down { background: #ecd2a4; box-shadow: 0 2px 0 var(--wood-dark); translate: 0 4px; }
 
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { transform: translateX(-100%); } }
@@ -410,5 +417,4 @@ thead th { font-weight: 500; color: var(--soft); }
 [data-bar="corners"] .ammo .i-rocket { font-size: 0.66rem; margin: 0; }
 [data-bar="corners"] .hud-pause { position: absolute; right: calc(var(--sr) + 10px); top: calc(var(--st) + 10px); width: 48px; pointer-events: auto; background: var(--paper); box-shadow: 0 4px 0 var(--wood); }
 [data-bar="corners"] .hud-pause::before { inset: 14px 16px; }
-[data-bar="corners"] #touch .nsz-mine { left: auto; right: calc(var(--sr) + 6px); bottom: calc(var(--sb) + 18px); translate: none; width: 62px; height: 62px; min-width: 0; min-height: 0; font-size: 1.05rem; }
-[data-bar="corners"] #touch .nsz-mine.down { translate: 0 4px; }
+[data-bar="corners"] #touch .nsz-mine { right: calc(var(--wx) - 31px); bottom: calc(var(--wy) + var(--wd) / 2 + 14px); width: 62px; height: 62px; min-width: 0; min-height: 0; font-size: 1.05rem; }

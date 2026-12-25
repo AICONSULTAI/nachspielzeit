@@ -152,6 +152,9 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
   const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // ohne 0, O, 1, I
   const STICK_R = 70;                                            // Weg in CSS-Pixeln für volle Auslenkung
   const DEADZONE = 0.18;
+  const TILT = Math.sin(43 * Math.PI / 180);                     // so schräg zeigt der Bildschirm das Feld: Ziellinie läuft wie der Daumen
+  const TAP_MS = 400;                                            // länger ruhig aufgelegt ist kein Tipp mehr
+  const PULSE = 3;                                               // Pakete je Schuss, falls eines verloren geht
   const SEND_MS = 33;                                            // etwa 30 Eingaben pro Sekunde
   const HOST_SILENCE_MS = 3000;
   const PEER_PREFIX = 'kettenreaktion-';
@@ -177,7 +180,8 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
   let shownLives = null;
 
   const L = { id: null, ax: 0, ay: 0, x: 0, y: 0 };
-  const RZ = { id: null, ax: 0, ay: 0, x: 0, y: 0, lastAim: null };
+  // turned: der Daumen hat gedreht; out: er steht gerade außerhalb der Mitte; pulse, gap: Pakete mit und ohne Schuss
+  const RZ = { id: null, ax: 0, ay: 0, x: 0, y: 0, at: 0, aim: null, turned: false, out: false, log: [], pulse: 0, gap: 0 };
   let mineId = null;
 
   // ----- Hilfen -----
@@ -268,7 +272,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
     el.hint.textContent = !hostSeen
       ? (link === 'verbunden' ? 'Warte auf den Bildschirm' : '')
       : !joined ? 'Rechts tippen zum Beitreten'
-      : host.alive ? 'Links fahren, rechts zielen und halten zum Schießen' : 'Du bist raus. Zuschauen ist erlaubt.';
+      : host.alive ? 'Links fahren, rechts ziehen zum Zielen, loslassen schießt' : 'Du bist raus. Zuschauen ist erlaubt.';
     el.hint.style.display = el.hint.textContent ? '' : 'none';
   }
   function note(text) {
@@ -283,16 +287,28 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
   function computeInput() {
     let mx = 0, my = 0;
     if (L.id !== null) [mx, my] = deadzone((L.x - L.ax) / STICK_R, (L.y - L.ay) / STICK_R);
-    let aim = null;
-    const fire = RZ.id !== null;                // Halten schießt, Loslassen nicht
-    if (fire) {
-      const [x, y] = deadzone((RZ.x - RZ.ax) / STICK_R, (RZ.y - RZ.ay) / STICK_R);
-      if (x !== 0 || y !== 0) RZ.lastAim = Math.atan2(y, x);
-      aim = RZ.lastAim;
-    } else {
-      RZ.lastAim = null;
-    }
-    return { t: 'in', mx, my, aim, autoAim: aim === null, fire, mine: mineId !== null };
+    const shooting = RZ.pulse > 0 && RZ.gap === 0;
+    // null: der Turm bleibt, wie er steht
+    return { t: 'in', mx, my, aim: RZ.id !== null || RZ.pulse > 0 ? RZ.aim : null, autoAim: false, fire: shooting, mine: mineId !== null };
+  }
+
+  // Zielen: ziehen dreht den Turm, loslassen schießt, zurück zur Mitte bricht ab, antippen schießt geradeaus
+  function turn(t) {
+    const [x, y] = deadzone((RZ.x - RZ.ax) / STICK_R, (RZ.y - RZ.ay) / STICK_R);
+    RZ.out = x !== 0 || y !== 0;
+    if (!RZ.out) return;
+    RZ.turned = true;
+    RZ.aim = Math.atan2(y / TILT, x);
+    RZ.log.push([t, RZ.aim]);
+    if (RZ.log.length > 24) RZ.log.shift();
+  }
+  function letGo(t, lifted) {
+    if (!lifted || !(RZ.turned ? RZ.out : t - RZ.at < TAP_MS)) return;
+    // beim Abheben rollt der Daumen ein Stück: es gilt die Richtung von kurz davor
+    const was = RZ.log.filter(([at]) => at <= t - 50).pop();
+    if (was && Math.abs(Math.atan2(Math.sin(RZ.aim - was[1]), Math.cos(RZ.aim - was[1]))) < 0.2) RZ.aim = was[1];
+    if (RZ.pulse > 0) RZ.gap = 1;               // schnell hintereinander: dazwischen einmal ohne Schuss
+    RZ.pulse = PULSE;
   }
 
   function placeRing(ring, x, y) {
@@ -316,6 +332,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
       s.ax = s.x = e.clientX;
       s.ay = s.y = e.clientY;
       try { zone.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
+      if (side === 'R') Object.assign(RZ, { at: e.timeStamp, turned: false, out: false, log: [], ...(RZ.pulse > 0 ? {} : { aim: null }) });
       placeRing(ring, s.ax, s.ay);
       moveKnob(ring, s);
       keepAwake();
@@ -324,11 +341,13 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
       if (e.pointerId !== s.id) return;
       s.x = e.clientX;
       s.y = e.clientY;
+      if (side === 'R') turn(e.timeStamp);
       moveKnob(ring, s);
     });
     const up = (e) => {
       if (e.pointerId !== s.id) return;
       s.id = null;
+      if (side === 'R') letGo(e.timeStamp, e.type === 'pointerup');
       ring.classList.remove('on');
     };
     zone.addEventListener('pointerup', up);
@@ -449,6 +468,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
   setInterval(() => {
     if (conn && conn.open) {
       try { conn.send(computeInput()); } catch (_) { /* Verbindung weg, nächste Runde */ }
+      if (RZ.gap > 0) RZ.gap--; else if (RZ.pulse > 0) RZ.pulse--;
     }
   }, SEND_MS);
   // Keine Rückmeldung vom Bildschirm seit 3 s: Verbindung gilt als verloren

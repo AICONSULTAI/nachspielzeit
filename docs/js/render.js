@@ -313,6 +313,11 @@ export function createRenderer(canvas) {
       if (insets.top === top && insets.bottom === bottom && insets.left === left && insets.right === right) return;
       Object.assign(insets, { top, bottom, left, right }); placeCamera();
     },
+    // linke und rechte Kante des Spielfelds in Pixeln der Bühne
+    fieldEdges() {
+      const s = width / (gameCam.right - gameCam.left);
+      return { left: (-W / 2 - gameCam.left) * s, right: (W / 2 - gameCam.left) * s };
+    },
     setPointer(seat, p) { pointers[seat] = p ? { x: p.x, y: p.y, strong: !!p.strong } : null; },
     setReducedMotion(b) { reduced = !!b; effects.setStill(reduced); },
     setQuality(q) { quality = q; level = 0; frameAcc = frameN = 0; applyQuality(); placeCamera(); },

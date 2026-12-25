@@ -1,6 +1,6 @@
 // Tests für die reinen Teile von input.js, remote.js und audio.js (ohne DOM).
 // Start: node --test tests/input.test.mjs
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
@@ -572,6 +572,90 @@ describe('Mitspieler am eigenen Gerät', () => {
     assert.equal(input.labels('phone1').name, 'Handy 2');
     assert.equal(input.labels('phone2').name, 'Handy 3');
     input.attachRemote(null);
+  });
+});
+
+describe('Zielrad am Handy', () => {
+  const saved = [globalThis.window, globalThis.document];
+  const R = { nszwheel: { offsetLeft: 738, offsetTop: 238, offsetWidth: 102 } };
+  const node = () => ({ style: {}, classList: { toggle() {} }, setAttribute() {}, contains: () => false, remove() {}, appendChild: (n) => n,
+    set className(c) { Object.assign(this, R[c.replace('-', '')]); } });
+  const X = 738 + 51, Y = 238 + 51, tilt = 0.5;
+  let input, box, player;
+  const touch = (type, x, y, id = 1) => box.dispatchEvent(Object.assign(new Event('pointer' + type, { cancelable: true }), { pointerType: 'touch', pointerId: id, clientX: x, clientY: y }));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  beforeEach(() => {
+    globalThis.window = new EventTarget();
+    globalThis.document = Object.assign(new EventTarget(), { hidden: false, getElementById: () => ({}), createElement: node });
+    box = Object.assign(new EventTarget(), { clientWidth: 844, appendChild() {} });
+    player = { x: 100, y: 100, aim: 1 };
+    input = createInput({ screenToField: (x, y) => ({ x, y }), getPlayer: () => player, touchContainer: box, touchEnabled: true, tilt });
+    input.setActive(true);
+    input.setField(92, 734);
+  });
+  afterEach(() => { input.dispose(); [globalThis.window, globalThis.document] = saved; });
+
+  test('Drehen zielt ohne Schuss, Loslassen schießt genau einmal', () => {
+    touch('down', X, Y);
+    assert.equal(input.read('touch', 0).aim, null, 'aufgelegt dreht noch nichts');
+    assert.equal(input.pointerFor('touch', 0), null);
+    for (let k = 0; k < 16; k++) {
+      const a = k * Math.PI / 8;
+      touch('move', X + Math.cos(a) * 40, Y + Math.sin(a) * 40);
+      const i = input.read('touch', 0);
+      near(Math.cos(i.aim), Math.cos(Math.atan2(Math.sin(a) / tilt, Math.cos(a))));
+      near(Math.sin(i.aim), Math.sin(Math.atan2(Math.sin(a) / tilt, Math.cos(a))));
+      assert.equal(i.fire, false);
+    }
+    assert.deepEqual(input.pointerFor('touch', 0), { ray: true });
+    touch('up', X, Y);
+    assert.equal(input.read('touch', 0).fire, true);
+    assert.equal(input.read('touch', 0).fire, false);
+  });
+  test('zurück zur Mitte und bloßes Auflegen schießen nicht', async () => {
+    touch('down', X, Y); touch('move', X + 40, Y); touch('move', X + 3, Y); touch('up', X + 3, Y);
+    assert.equal(input.read('touch', 0).fire, false);
+    touch('down', X, Y); touch('move', X + 40, Y); touch('cancel', X + 40, Y);
+    assert.equal(input.read('touch', 0).fire, false);
+    touch('down', X, Y); await wait(450); touch('up', X, Y);
+    assert.equal(input.read('touch', 0).fire, false);
+  });
+  test('Tippen schießt: in der Mitte geradeaus, am Rand dorthin', () => {
+    touch('down', X + 5, Y - 5); touch('up', X + 5, Y - 5);
+    let i = input.read('touch', 0);
+    assert.deepEqual([i.fire, i.aim, i.autoAim], [true, null, false]);
+    touch('down', X, Y - 45); touch('up', X, Y - 45);
+    i = input.read('touch', 0);
+    assert.equal(i.fire, true);
+    near(i.aim, -Math.PI / 2);
+  });
+  test('neben dem Feld zählt der Weg des Daumens, nicht die Stelle', () => {
+    touch('down', 800, 60);
+    touch('move', 780, 60);
+    near(Math.abs(input.read('touch', 0).aim), Math.PI);
+    touch('up', 780, 60);
+    assert.equal(input.read('touch', 0).fire, true);
+  });
+  test('Wegrollen beim Abheben ändert die Richtung nicht', async () => {
+    touch('down', X, Y); touch('move', X + 40, Y); await wait(90);
+    touch('move', X + 40, Y + 2); touch('up', X + 40, Y + 2);
+    const i = input.read('touch', 0);
+    assert.equal(i.fire, true);
+    near(i.aim, 0);
+  });
+  test('links fahren und rechts zielen geht zugleich, ein Tipp aufs Feld schießt dorthin', () => {
+    touch('down', 60, 300, 1); touch('move', 60, 200, 1);
+    touch('down', X, Y, 2); touch('move', X + 40, Y, 2);
+    let i = input.read('touch', 0);
+    near(i.my, -1); near(i.aim, 0);
+    touch('up', X + 40, Y, 2); touch('up', 60, 200, 1);
+    input.read('touch', 0);
+    for (let k = 0; k < 20; k++) input.read('touch', 0);
+    touch('down', 500, 100, 3); touch('up', 500, 100, 3);
+    i = input.read('touch', 0);
+    assert.equal(i.fire, true); near(i.aim, 0);
+    touch('down', 40, 300, 4); touch('up', 40, 300, 4);
+    assert.equal(input.read('touch', 0).fire, false, 'links neben dem Feld wird nicht geschossen');
   });
 });
 

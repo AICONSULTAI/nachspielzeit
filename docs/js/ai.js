@@ -109,6 +109,14 @@ export function traceShot(game, side, src, angle, rocket, bounces, wide = 0) {
   return shot;
 }
 
+/** Wo ein Schuss von p in Richtung angle auf die erste Wand trifft: bis dorthin geht die Ziellinie. */
+export function aimEnd(game, p, angle) {
+  const b = { x: p.x, y: p.y, vx: Math.cos(angle), vy: Math.sin(angle) };
+  let { x, y } = b;
+  for (let i = 0; i < 400 && !moveShell(game.tiles, b, 0.1); i++) ({ x, y } = b);
+  return { x, y };
+}
+
 // --- Gemeinsames Lenken: zwölf Richtungen bewerten, die beste nehmen ---
 
 function freeAhead(game, x, y, a, max) { // wie weit kommt ein Panzer in Richtung a?

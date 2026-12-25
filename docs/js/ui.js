@@ -465,8 +465,6 @@ export function createUI(on) {
     $('#pause-note').hidden = !data.client;
     setText($('#pause-note'), data.away ? 'Der Gastgeber ist kurz weg. Sobald er zurück ist, geht es weiter.'
       : 'Die Pause gilt für alle. Hat der Gastgeber angehalten, geht es erst bei ihm weiter.');
-    $('#p-touch').hidden = !data.touch;
-    setText($('#p-touch'), data.touch === 'sticks' ? 'Zielen: zwei Sticks' : 'Zielen: aufs Feld tippen');
     setText($('#p-sfx'), `Geräusche ${data.sfx ? 'an' : 'aus'}`);
     $('#p-sfx').setAttribute('aria-pressed', String(data.sfx));
     setText($('#p-music'), `Musik ${data.music ? 'an' : 'aus'}`);
@@ -486,7 +484,6 @@ export function createUI(on) {
   $('#resume').addEventListener('click', on.resume);
   $('#restart').addEventListener('click', on.restart);
   $('#pause-lobby').addEventListener('click', on.toLobby);
-  $('#p-touch').addEventListener('click', on.touchMode);
   $('#p-sfx').addEventListener('click', on.sfx);
   $('#p-music').addEventListener('click', on.music);
 
