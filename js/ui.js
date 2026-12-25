@@ -1,19 +1,31 @@
 // DOM-Oberfläche über dem Canvas. Hält keinen Spielzustand, main.js gibt alles herein.
 import { drawQR } from './qr.js';
 
-export const MACHINES = ['Mäher', 'Walze', 'Kreide', 'Schlauch'];
+export const NAMES = ['Gelb', 'Himbeer', 'Eisblau', 'Flieder'];
 export const COLORS = ['#ffcf33', '#ff4d7d', '#63d2ff', '#b795ff'];
 
 export const ENEMY_NOTES = {
-  P: ['Poller', 'Versinkt im Rasen und ist dann unverwundbar. Schieß erst, wenn er oben steht.'],
-  O: ['Ordner', 'Fährt Streife und feuert, sobald er dich sieht. Seine Bälle prallen einmal ab.'],
-  D: ['Drehkreuz', 'Feuert über Kreuz in vier Richtungen. Stell dich schräg dazu.'],
-  K: ['Kehrmaschine', 'Dreht hoch, dann fährt sie stur geradeaus. Ausweichen, gegen die Wand laufen lassen.'],
-  B: ['Bandenspieler', 'Rechnet über zwei Banden. Deckung allein reicht nicht, bleib in Bewegung.'],
-  T: ['Anzeigetafel', 'Vorn prallt alles ab. Komm von der Seite oder leg einen Rauchtopf.'],
-  W: ['Ballmaschine', 'Fünf Bälle im Fächer, dann lange Pause. Die Pause gehört dir.'],
-  N: ['Nebler', 'Versteckt die anderen im Rauch und legt Töpfe. Schalte ihn zuerst aus.'],
-  R: ['KURATOR', 'Schieß durch die Lücken zwischen den Schilden. Ein Rauchtopf zählt doppelt.'],
+  P: ['Bunker', 'Unten ist er unverwundbar. Schieß erst, wenn er ausgefahren ist.'],
+  O: ['Späher', 'Fährt Streife und feuert bei Sichtkontakt. Seine Granaten prallen einmal ab.'],
+  D: ['Kreuzer', 'Dreht sich und feuert über Kreuz. Stell dich schräg zwischen zwei Rohre.'],
+  K: ['Ramme', 'Keine Kanone: Sie dreht hoch und stürmt geradeaus. Ausweichen, gegen die Mauer laufen lassen.'],
+  B: ['Querschläger', 'Schießt über ein oder zwei Mauern. Deckung reicht nicht, bleib in Bewegung.'],
+  T: ['Schildpanzer', 'Vorn prallt alles ab. Triff ihn von der Seite, von hinten oder mit einer Mine.'],
+  W: ['Salvenpanzer', 'Fünf Granaten im Fächer, dann lange Ladepause. Die Pause gehört dir.'],
+  N: ['Nebelpanzer', 'Vernebelt die Sicht und legt Minen. Schalte ihn zuerst aus.'],
+  R: ['Koloss', 'Schieß durch die Lücken zwischen den Schildplatten. Eine Mine trifft doppelt.'],
+};
+
+export const missionName = (i) => `Einsatz ${i + 1}`;
+// kleine Zeichen aus den <symbol> in index.html
+const icon = (id, cls) => {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  n.setAttribute('class', cls ? `${id} ${cls}` : id);
+  n.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#${id}`);
+  n.append(use);
+  return n;
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -69,33 +81,33 @@ export function createUI(on) {
   const seats = [0, 1, 2, 3].map((i) => {
     const s = el('article', 'seat');
     s.dataset.i = i;
-    s.setAttribute('aria-label', `Platz ${i + 1}, ${MACHINES[i]}`);
-    s.innerHTML = `<div class="seat-head"><span class="seat-num">${i + 1}</span><h2 class="seat-title"></h2></div>
+    s.setAttribute('aria-label', `Platz ${i + 1}, ${NAMES[i]}`);
+    s.innerHTML = `<span class="seat-num" aria-hidden="true">${i + 1}</span><h2 class="seat-title"></h2>
       <p class="seat-device"></p><p class="seat-keys"></p><p class="seat-how"></p><div class="seat-actions"></div><div class="choices" hidden></div>`;
     seatBox.append(s);
     return s;
   });
-  const lampRow = $('.lamprow');
-  const lampValues = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, Infinity];
-  const lampBtns = lampValues.map((v) => {
-    const b = el('button', 'lamp');
+  const lifeRow = $('.liferow');
+  const lifeValues = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, Infinity];
+  const lifeBtns = lifeValues.map((v) => {
+    const b = el('button', 'life');
     b.type = 'button';
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', v === Infinity ? 'unendlich viele Lampen' : `${v} Lampen`);
-    b.append(el('i'), el('span', '', v === Infinity ? '∞' : String(v)));
-    b.addEventListener('click', () => on.lamps(v));
-    lampRow.append(b);
+    b.setAttribute('aria-label', v === Infinity ? 'unendlich viele Leben' : `${v} Leben`);
+    b.append(v === Infinity ? el('b', '', '∞') : icon('i-tank'), el('span', '', v === Infinity ? 'endlos' : String(v)));
+    b.addEventListener('click', () => on.lives(v));
+    lifeRow.append(b);
     return b;
   });
-  // Pfeiltasten in der Lampenreihe (Radiogruppe)
-  lampRow.addEventListener('keydown', (e) => {
+  // Pfeiltasten in der Lebensreihe (Radiogruppe)
+  lifeRow.addEventListener('keydown', (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
-    const i = lampBtns.indexOf(document.activeElement);
+    const i = lifeBtns.indexOf(document.activeElement);
     if (!d || i < 0) return;
     e.preventDefault();
-    const n = clamp(i + d, 0, lampBtns.length - 1);
-    lampBtns[n].focus();
-    on.lamps(lampValues[n]);
+    const n = clamp(i + d, 0, lifeBtns.length - 1);
+    lifeBtns[n].focus();
+    on.lives(lifeValues[n]);
   });
   $('.step-prev').addEventListener('click', () => on.mission(-1));
   $('.step-next').addEventListener('click', () => on.mission(1));
@@ -128,11 +140,11 @@ export function createUI(on) {
     const actions = $('.seat-actions', s), choices = $('.choices', s);
     actions.replaceChildren();
     choices.replaceChildren();
-    title.textContent = seat ? MACHINES[i] : `Platz ${i + 1} frei`;
+    title.textContent = seat ? NAMES[i] : `Platz ${i + 1} frei`;
     dev.textContent = seat ? (seat.device === 'bot' ? 'KI fährt mit' : info.name) : '';
     keys.textContent = !seat ? ''
       : seat.device === 'bot' ? 'Weicht aus und schießt selbst.'
-      : [`${info.move}: fahren`, `${info.fire}: schießen`, `${info.pot}: Rauchtopf`].join(', ');
+      : [`${info.move}: fahren`, `${info.fire}: schießen`, `${info.mine}: Mine`].join(', ');
     how.textContent = seat || choosing ? '' : m.touchOnly ? 'Gerät wählen und losfahren' : 'Feuertaste drücken';
     dev.hidden = keys.hidden = !seat;
     how.hidden = !how.textContent;
@@ -159,27 +171,27 @@ export function createUI(on) {
 
   function lobby(m) {
     for (let i = 0; i < 4; i++) renderSeat(i, m);
-    lampValues.forEach((v, i) => {
-      const b = lampBtns[i];
-      const sel = v === m.lamps;
-      b.classList.toggle('lit', m.lamps === Infinity || v <= m.lamps);
+    lifeValues.forEach((v, i) => {
+      const b = lifeBtns[i];
+      const sel = v === m.lives;
+      b.classList.toggle('lit', m.lives === Infinity || v <= m.lives);
       b.setAttribute('aria-checked', String(sel));
       b.tabIndex = sel ? 0 : -1;
     });
-    setText($('.lampsay'), m.lamps === Infinity ? 'Die Lampen brennen ewig. Niemand fliegt raus.'
-      : m.lamps === 1 ? '1 Leben für jeden. Ein Treffer, und der Mast ist dunkel.'
-      : `${m.lamps} Leben für jeden`);
-    setText($('.mission-label'), m.mission.label);
+    setText($('.livesay'), m.lives === Infinity ? 'Endlos Nachschub. Niemand fliegt raus.'
+      : m.lives === 1 ? '1 Leben für jeden. Ein Treffer, und du bist raus.'
+      : `${m.lives} Leben für jeden`);
+    setText($('.mission-label'), missionName(m.missionIndex));
     setText($('.mission-name'), m.mission.name);
     $('.step-prev').disabled = m.missionIndex <= 0;
     $('.step-next').disabled = m.missionIndex >= m.reached;
     const humans = m.seats.filter((s) => s && s.device !== 'bot').length;
     $('#kickoff').disabled = !humans;
     setText($('.why'), humans ? '' : m.seats.some(Boolean)
-      ? 'Nur KI auf dem Platz. Mindestens ein Mensch muss mitfahren.'
+      ? 'Nur KI aufgestellt. Mindestens ein Mensch muss mitfahren.'
       : 'Noch kein Platz besetzt.');
     const ff = $('#ff');
-    setText(ff, `Teambeschuss ${m.ff ? 'an' : 'aus'}`);
+    setText(ff, `Eigenbeschuss ${m.ff ? 'an' : 'aus'}`);
     ff.setAttribute('aria-pressed', String(m.ff));
     const snd = $('#sound');
     setText(snd, `Ton ${m.sound ? 'an' : 'aus'}`);
@@ -191,40 +203,41 @@ export function createUI(on) {
   const plates = [0, 1, 2, 3].map((i) => {
     const p = el('div', 'plate');
     p.dataset.i = i;
-    p.innerHTML = `<div class="plate-top"><span class="plate-num"></span><span class="plate-name">${MACHINES[i]}</span></div>
-      <div class="plate-lamps" aria-hidden="true"></div>
-      <div class="plate-ammo" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b><b></b></div>
+    p.innerHTML = `<div class="plate-top"><span class="plate-num"></span><span class="plate-name">${NAMES[i]}</span></div>
+      <div class="plate-lives" aria-hidden="true"></div>
+      <div class="plate-ammo" aria-hidden="true"></div>
       <p class="plate-state"></p>`;
+    $('.plate-ammo', p).append(...[0, 1, 2, 3].map(() => icon('i-shell')), el('b'), el('b'));
     corners.append(p);
     return p;
   });
   $('.hud-pause').addEventListener('click', on.pause);
 
   function hud(game, mission, renderer) {
-    setText($('.hud-mission b'), mission.label);
+    setText($('.hud-mission b'), missionName(game.missionIndex));
     setText($('.hud-mission span'), mission.name);
     const vw = innerWidth, vh = innerHeight;
     plates.forEach((node, i) => {
       const p = game.players[i];
       node.hidden = !p;
       if (!p) return;
-      const endless = !Number.isFinite(p.lamps);
-      const inFlight = game.balls.reduce((n, b) => n + (b.owner.kind === 'p' && b.owner.id === i ? 1 : 0), 0);
+      const endless = !Number.isFinite(p.lives);
+      const inFlight = game.shells.reduce((n, b) => n + (b.owner.kind === 'p' && b.owner.id === i ? 1 : 0), 0);
       const respawning = !p.alive && !p.out;
-      const sig = `${p.lamps}|${p.maxLamps}|${inFlight}|${p.potsLeft}|${p.out}|${respawning ? Math.ceil(p.respawnT) : ''}`;
+      const sig = `${p.lives}|${p.maxLives}|${inFlight}|${p.minesLeft}|${p.out}|${respawning ? Math.ceil(p.respawnT) : ''}`;
       if (node.dataset.sig !== sig) {
         node.dataset.sig = sig;
         node.classList.toggle('out', p.out);
         node.classList.toggle('down', p.out || respawning);
-        $('.plate-num', node).textContent = endless ? '∞' : String(Math.max(0, p.lamps));
-        const dots = $('.plate-lamps', node);
-        dots.replaceChildren(...Array.from({ length: endless ? 0 : p.maxLamps }, (_, k) => el('i', k < p.lamps ? '' : 'gone')));
-        node.querySelectorAll('.plate-ammo i').forEach((d, k) => d.classList.toggle('gone', k >= 4 - inFlight));
-        node.querySelectorAll('.plate-ammo b').forEach((d, k) => d.classList.toggle('gone', k >= p.potsLeft));
-        $('.plate-state', node).textContent = p.out ? 'Mast dunkel' : respawning ? `Zurück in ${Math.ceil(p.respawnT)}` : '';
-        node.setAttribute('aria-label', `${MACHINES[i]}: ${endless ? 'unendlich' : p.lamps} Lampen, ${4 - inFlight} Bälle, ${p.potsLeft} Rauchtöpfe`);
+        $('.plate-num', node).textContent = endless ? '∞' : String(Math.max(0, p.lives));
+        const dots = $('.plate-lives', node);
+        dots.replaceChildren(...Array.from({ length: endless ? 0 : p.maxLives }, (_, k) => icon('i-tank', k < p.lives ? '' : 'gone')));
+        node.querySelectorAll('.plate-ammo .i-shell').forEach((d, k) => d.classList.toggle('gone', k >= 4 - inFlight));
+        node.querySelectorAll('.plate-ammo b').forEach((d, k) => d.classList.toggle('gone', k >= p.minesLeft));
+        $('.plate-state', node).textContent = p.out ? 'Raus' : respawning ? `Zurück in ${Math.ceil(p.respawnT)}` : '';
+        node.setAttribute('aria-label', `${NAMES[i]}: ${endless ? 'unendlich' : p.lives} Leben, ${4 - inFlight} Granaten, ${p.minesLeft} Minen`);
       }
-      // Neben den Mastfuß, nach außen, immer im Bild
+      // Neben das Depot, nach außen, immer im Bild
       const a = renderer.cornerScreen(i) || { x: i % 2 ? vw : 0, y: i > 1 ? vh : 0 };
       const w = node.offsetWidth, h = node.offsetHeight, m = 6;
       const gap = Math.max(14, vw * 0.018);
@@ -243,8 +256,8 @@ export function createUI(on) {
   }
 
   /* ---------- Einblendungen ---------- */
-  function briefing(mission, newTypes) {
-    setText($('.briefing-num'), mission.label);
+  function briefing(index, mission, newTypes) {
+    setText($('.briefing-num'), missionName(index));
     setText($('.briefing-name'), mission.name);
     setText($('.briefing-line'), mission.line || '');
     $('.briefing-new').replaceChildren(...newTypes.map((t) => {
@@ -268,32 +281,32 @@ export function createUI(on) {
   function scoreItem(i, big, small) {
     const li = el('li');
     li.style.setProperty('--c', COLORS[i]);
-    li.append(el('b', '', String(big)), `${MACHINES[i]}${small ? ` ${small}` : ''}`);
+    li.append(el('b', '', String(big)), `${NAMES[i]}${small ? ` ${small}` : ''}`);
     return li;
   }
   function cleared(data) {
     if (!data) return show('cleared', false);
-    setText($('.cleared-title'), `${data.label} geräumt`);
+    setText($('.cleared-title'), `${data.label} geschafft`);
     $('.scorelist').replaceChildren(...data.kills.map(([i, n]) => scoreItem(i, n)));
-    setText($('.spare'), data.spare ? 'Ersatzlampe: Jeder Mast bekommt eine zurück.' : '');
+    setText($('.spare'), data.spare ? 'Nachschub: Jeder bekommt einen Panzer zurück.' : '');
     show('cleared', true);
   }
 
   function end(data) {
     if (!data) return show('end', false);
     const win = data.kind === 'finale';
-    setText($('#end-title'), win ? 'Sonnenaufgang' : 'Flutlicht aus');
-    setText($('.end-sub'), win ? 'Alle 20 Missionen geräumt. KURATOR ist aus, der Rasen gehört wieder euch.'
+    setText($('#end-title'), win ? 'Der Koloss steht still' : 'Alle Panzer verloren');
+    setText($('.end-sub'), win ? 'Alle 20 Einsätze geschafft. Die Eiserne Kolonne ist gestoppt.'
       : `Ihr seid bis ${data.label} gekommen: ${data.name}`);
     $('.results tbody').replaceChildren(...data.rows.map((r) => {
       const tr = el('tr');
-      const th = el('th', '', MACHINES[r.i]);
+      const th = el('th', '', NAMES[r.i]);
       th.scope = 'row';
       th.style.setProperty('--c', COLORS[r.i]);
       tr.append(th, el('td', '', String(r.kills)), el('td', '', String(r.deaths)));
       return tr;
     }));
-    setText($('#again'), win ? 'Nochmal von 90+1' : `Nochmal ab ${data.label}`);
+    setText($('#again'), win ? 'Nochmal ab Einsatz 1' : `Nochmal ab ${data.label}`);
     return show('end', true);
   }
   $('#again').addEventListener('click', on.again);
@@ -308,12 +321,12 @@ export function createUI(on) {
     $('#p-music').setAttribute('aria-pressed', String(data.music));
     $('.keys tbody').replaceChildren(...data.seats.map(({ i, label, bot }) => {
       const tr = el('tr');
-      const th = el('th', '', `${i + 1} ${MACHINES[i]}`);
+      const th = el('th', '', `${i + 1} ${NAMES[i]}`);
       th.scope = 'row';
       th.style.setProperty('--c', COLORS[i]);
       th.append(el('small', '', bot ? 'KI' : label.name));
       tr.append(th);
-      for (const k of ['move', 'aim', 'fire', 'pot']) tr.append(el('td', '', bot ? (k === 'move' ? 'fährt selbst' : '') : label[k]));
+      for (const k of ['move', 'aim', 'fire', 'mine']) tr.append(el('td', '', bot ? (k === 'move' ? 'fährt selbst' : '') : label[k]));
       return tr;
     }));
     return show('pause', true);

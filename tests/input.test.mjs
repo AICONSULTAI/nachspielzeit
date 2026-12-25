@@ -85,11 +85,11 @@ describe('Gamepad (Standard-Mapping)', () => {
     assert.equal(aimed.autoAim, false);
     near(gamepadState(pad([0, 0, 0, 1])).aim, Math.PI / 2);
   });
-  test('RT oder A schießt, LT oder B legt Topf, Start pausiert', () => {
+  test('RT oder A schießt, LT oder B legt Mine, Start pausiert', () => {
     assert.equal(gamepadState(pad([], [7])).fire, true);
     assert.equal(gamepadState(pad([], [0])).fire, true);
-    assert.equal(gamepadState(pad([], [6])).pot, true);
-    assert.equal(gamepadState(pad([], [1])).pot, true);
+    assert.equal(gamepadState(pad([], [6])).mine, true);
+    assert.equal(gamepadState(pad([], [1])).mine, true);
     assert.equal(gamepadState(pad([], [9])).pause, true);
     assert.equal(gamepadState(pad()).fire, false);
   });
@@ -101,10 +101,10 @@ describe('Gamepad (Standard-Mapping)', () => {
 });
 
 describe('Handy-Eingabe prüfen', () => {
-  const ok = { t: 'in', mx: 0.2, my: -0.4, aim: 1, autoAim: false, fire: true, pot: false };
+  const ok = { t: 'in', mx: 0.2, my: -0.4, aim: 1, autoAim: false, fire: true, mine: false };
   test('gültige Nachricht kommt sauber heraus', () => {
     const v = validatePadMessage(ok);
-    assert.deepEqual(v, { mx: 0.2, my: -0.4, aim: 1, autoAim: false, fire: true, pot: false });
+    assert.deepEqual(v, { mx: 0.2, my: -0.4, aim: 1, autoAim: false, fire: true, mine: false });
   });
   test('Zahlen werden begrenzt, Winkel umgebrochen', () => {
     const v = validatePadMessage({ ...ok, mx: 9, my: -9, aim: 4 * Math.PI + 0.5 });
@@ -123,14 +123,14 @@ describe('Handy-Eingabe prüfen', () => {
     assert.equal(validatePadMessage({ ...ok, aim: Infinity }), null);
     assert.equal(validatePadMessage({ ...ok, aim: 'links' }), null);
     assert.equal(validatePadMessage({ ...ok, fire: 1 }), null);
-    assert.equal(validatePadMessage({ ...ok, pot: 'ja' }), null);
+    assert.equal(validatePadMessage({ ...ok, mine: 'ja' }), null);
     assert.equal(validatePadMessage({ ...ok, autoAim: undefined }), null);
   });
   test('Zustand für das Handy wird neutral begrenzt', () => {
-    assert.deepEqual(normalizeState({ seat: 9, color: 'rot', lamps: 99, alive: 'ja' }),
-      { seat: null, color: null, lamps: 10, alive: false });
-    assert.deepEqual(normalizeState({ seat: 2, color: '#63d2ff', lamps: 3.4, alive: true }),
-      { seat: 2, color: '#63d2ff', lamps: 3, alive: true });
+    assert.deepEqual(normalizeState({ seat: 9, color: 'rot', lives: 99, alive: 'ja' }),
+      { seat: null, color: null, lives: 10, alive: false });
+    assert.deepEqual(normalizeState({ seat: 2, color: '#63d2ff', lives: 3.4, alive: true }),
+      { seat: 2, color: '#63d2ff', lives: 3, alive: true });
   });
 });
 
@@ -211,19 +211,19 @@ describe('Eingabe-Geräte ohne DOM', () => {
     key('keyup', 'KeyW', { key: 'z' });
   });
 
-  test('IJKL schießt mit O und legt Topf mit U', () => {
+  test('IJKL schießt mit O und legt Mine mit U', () => {
     key('keydown', 'KeyO');
     key('keydown', 'KeyU');
     const i = input.read('ijkl', 2);
     assert.equal(i.fire, true);
-    assert.equal(i.pot, true);
+    assert.equal(i.mine, true);
     key('keyup', 'KeyO');
     key('keyup', 'KeyU');
   });
 
-  test('Leertaste legt Rauchtopf bei der Maus', () => {
+  test('Leertaste legt Mine bei der Maus', () => {
     key('keydown', 'Space');
-    assert.equal(input.read('mouse', 0).pot, true);
+    assert.equal(input.read('mouse', 0).mine, true);
     key('keyup', 'Space');
   });
 
@@ -233,7 +233,7 @@ describe('Eingabe-Geräte ohne DOM', () => {
     assert.equal(input.read('arrows', 0).my, -1);
     globalThis.window.dispatchEvent(new Event('blur'));
     assert.equal(input.read('arrows', 0).my, 0);
-    assert.equal(input.read('arrows', 0).pot, false);
+    assert.equal(input.read('arrows', 0).mine, false);
   });
 
   test('preventDefault nur für Spieltasten und nur während des Spiels', () => {
@@ -332,7 +332,7 @@ describe('Eingabe-Geräte ohne DOM', () => {
     const remote = { pads: [null, null, null, null] };
     input.attachRemote(remote);
     input.setLobby(true);
-    remote.pads[1] = { id: 'x', connected: true, input: { mx: 0.5, my: 0, aim: null, autoAim: true, fire: true, pot: false } };
+    remote.pads[1] = { id: 'x', connected: true, input: { mx: 0.5, my: 0, aim: null, autoAim: true, fire: true, mine: false } };
     input.poll();
     assert.equal(joins.at(-1), 'phone1');
     input.poll();
@@ -388,7 +388,7 @@ describe('Remote mit gefälschter Verbindung', () => {
   const savedRtc = globalThis.RTCPeerConnection;
   const savedLocation = globalThis.location;
   const hostPeer = () => FakePeer.created.at(-1);
-  const padInput = (over = {}) => ({ t: 'in', mx: 0, my: 0, aim: null, autoAim: true, fire: false, pot: false, ...over });
+  const padInput = (over = {}) => ({ t: 'in', mx: 0, my: 0, aim: null, autoAim: true, fire: false, mine: false, ...over });
   let remote;
   let changes = 0;
   let connA;
@@ -405,13 +405,13 @@ describe('Remote mit gefälschter Verbindung', () => {
     globalThis.location = savedLocation;
   });
 
-  test('open() liefert Code und Link, Host-ID ist nachspielzeit-CODE', async () => {
+  test('open() liefert Code und Link, Host-ID ist kettenreaktion-CODE', async () => {
     FakePeer.created.length = 0;
     remote = createRemote({ onChange: () => changes++ });
     const info = await remote.open();
     assert.ok(isValidCode(info.code));
     assert.equal(info.url.href, `https://spiel.example/pad.html#${info.code}`);
-    assert.equal(hostPeer().id, 'nachspielzeit-' + info.code);
+    assert.equal(hostPeer().id, 'kettenreaktion-' + info.code);
     assert.ok(remote.pads.every((p) => p === null));
     assert.equal((await remote.open()).code, info.code);   // zweiter Aufruf: derselbe Code
     remote.close();
@@ -423,7 +423,7 @@ describe('Remote mit gefälschter Verbindung', () => {
     remote = createRemote();
     const info = await remote.open();
     assert.equal(FakePeer.created.length, 3);
-    assert.equal(hostPeer().id, 'nachspielzeit-' + info.code);
+    assert.equal(hostPeer().id, 'kettenreaktion-' + info.code);
     remote.close();
   });
 
@@ -449,8 +449,8 @@ describe('Remote mit gefälschter Verbindung', () => {
 
   test('Zustand geht ans Handy zurück, mit Begrenzung', () => {
     const before = connA.sent.length;
-    remote.sendState(0, { seat: 1, color: '#ff4d7d', lamps: 42, alive: true });
-    assert.deepEqual(connA.sent.at(-1), { t: 'st', seat: 1, color: '#ff4d7d', lamps: 10, alive: true });
+    remote.sendState(0, { seat: 1, color: '#ff4d7d', lives: 42, alive: true });
+    assert.deepEqual(connA.sent.at(-1), { t: 'st', seat: 1, color: '#ff4d7d', lives: 10, alive: true });
     assert.ok(connA.sent.length > before);
   });
 

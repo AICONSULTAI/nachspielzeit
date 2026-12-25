@@ -1,5 +1,5 @@
 // Handys als Controller über PeerJS (Vermittlung über die öffentliche PeerJS-Cloud, nur wenn benutzt).
-// Host-Peer-ID: nachspielzeit-<CODE>. Eingaben kommen unzuverlässig (reliable:false), validiert.
+// Host-Peer-ID: kettenreaktion-<CODE>. Eingaben kommen unzuverlässig (reliable:false), validiert.
 
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0, O, 1, I
 export const CODE_LENGTH = 5;
@@ -8,7 +8,7 @@ export const PAD_SILENCE_MS = 4000;     // danach gilt ein Handy als getrennt
 const SLOT_RESERVE_MS = 60000;          // Platz bleibt so lange für dasselbe Handy frei
 const STATE_EVERY_MS = 500;             // Rückmeldung an die Handys (Herzschlag)
 const OPEN_TIMEOUT_MS = 12000;
-const PEER_PREFIX = 'nachspielzeit-';
+const PEER_PREFIX = 'kettenreaktion-';
 const PEER_TRIES = 8;
 
 export const MSG = {
@@ -50,29 +50,29 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
- * Prüft eine Eingabe vom Handy: { t:'in', mx, my, aim, autoAim, fire, pot }.
+ * Prüft eine Eingabe vom Handy: { t:'in', mx, my, aim, autoAim, fire, mine }.
  * Gibt eine saubere Input-Form zurück oder null, wenn die Nachricht nicht passt.
  */
 export function validatePadMessage(msg) {
   if (!msg || typeof msg !== 'object' || msg.t !== 'in') return null;
-  const { mx, my, aim, autoAim, fire, pot } = msg;
+  const { mx, my, aim, autoAim, fire, mine } = msg;
   if (!isNum(mx) || !isNum(my)) return null;
   if (aim !== null && aim !== undefined && !isNum(aim)) return null;
-  if (typeof autoAim !== 'boolean' || typeof fire !== 'boolean' || typeof pot !== 'boolean') return null;
+  if (typeof autoAim !== 'boolean' || typeof fire !== 'boolean' || typeof mine !== 'boolean') return null;
   let x = Math.max(-1, Math.min(1, mx));
   let y = Math.max(-1, Math.min(1, my));
   const len = Math.hypot(x, y);
   if (len > 1) { x /= len; y /= len; }
   const a = aim === null || aim === undefined ? null : wrapAngle(aim);
-  return { mx: x, my: y, aim: a, autoAim, fire, pot };
+  return { mx: x, my: y, aim: a, autoAim, fire, mine };
 }
 
-/** Zustand für das Handy: { seat, color, lamps, alive }. Unbrauchbare Felder werden neutral. */
+/** Zustand für das Handy: { seat, color, lives, alive }; lives 0..10 (Unendlich wird als 10 gesendet). */
 export function normalizeState(s = {}) {
   const seat = Number.isInteger(s.seat) && s.seat >= 0 && s.seat < SLOTS ? s.seat : null;
   const color = typeof s.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color : null;
-  const lamps = isNum(s.lamps) ? Math.max(0, Math.min(10, Math.round(s.lamps))) : 0;
-  return { seat, color, lamps, alive: s.alive === true };
+  const lives = isNum(s.lives) ? Math.max(0, Math.min(10, Math.round(s.lives))) : 0;
+  return { seat, color, lives, alive: s.alive === true };
 }
 
 let peerJsPromise = null;
@@ -97,7 +97,7 @@ function loadPeerJs() {
 /**
  * createRemote({ onChange }) → { open, close, sendState, pads, code }
  * pads: 4 Plätze, je null oder { id, connected, input }. input ist die validierte Eingabe oder null.
- * sendState(slot, { seat, color, lamps, alive }) meldet dem Handy den Zustand (kommt alle 0.5 s wieder).
+ * sendState(slot, { seat, color, lives, alive }) meldet dem Handy den Zustand (kommt alle 0.5 s wieder).
  */
 export function createRemote({ onChange = () => {} } = {}) {
   const pads = [null, null, null, null];           // öffentlich: null | { id, connected, input }
@@ -286,7 +286,7 @@ export function createRemote({ onChange = () => {} } = {}) {
       hostCode = null;
       notify();
     },
-    /** Zustand eines Handys setzen: seat (0..3 oder null), color ('#rrggbb'), lamps, alive. */
+    /** Zustand eines Handys setzen: seat (0..3 oder null), color ('#rrggbb'), lives, alive. */
     sendState(slot, state) {
       if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS) return;
       states[slot] = normalizeState(state);

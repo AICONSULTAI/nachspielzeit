@@ -1,6 +1,7 @@
 // Audio: alles per WebAudio synthetisiert, keine Dateien.
-// Effekte: Leder, Holz, Dosen, Glas, Motoren, Horn, Pfeife. Musik: eigene Komposition in a-Moll, 104 bpm,
-// mit Lookahead-Scheduler (ein Timer, der die nächsten 16tel plant).
+// Effekte: Panzer-Schüsse, Abpraller, Minen, Explosionen, Motoren und Ketten, Funk.
+// Musik: eigene Komposition in d-Moll, 104 bpm, mit Lookahead-Scheduler (ein Timer plant die nächsten 16tel).
+// Jeder Schauplatz (act) hat eigene Instrumente: 0 Wüste, 1 Hafen bei Nacht, 2 Schnee, 3 Festung.
 
 const BPM = 104;
 const BEAT = 60 / BPM;
@@ -20,34 +21,33 @@ export function midiOf(name) {
 }
 const midiHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
-// Eigene Themen. Jeder Takt hat 4 Schläge; Einträge: [Ton, Schläge].
-// Thema A (acht Takte, ruhig, wehmütig) – Melodica-Stimme.
+// Eigenes Hauptthema (acht Takte, d-Moll, marschartig). Einträge: [Ton, Schläge].
 const THEME_A = [
-  [['A4', 1], ['C5', 1], ['E5', 2]],
-  [['D5', 1.5], ['C5', 0.5], ['B4', 1], ['A4', 1]],
-  [['G4', 1], ['A4', 1], ['C5', 2]],
-  [['B4', 2], ['A4', 1], ['G#4', 1]],
-  [['E5', 2], ['F5', 1], ['E5', 1]],
-  [['D5', 1], ['C5', 1], ['B4', 1], ['C5', 1]],
-  [['A4', 2], ['E4', 1], ['A4', 1]],
-  [['G4', 1], ['F4', 1], ['E4', 2]],
+  [['D4', 1], ['F4', 1], ['A4', 2]],
+  [['G4', 1], ['F4', 1], ['E4', 1], ['D4', 1]],
+  [['D5', 2], ['C5', 1], ['Bb4', 1]],
+  [['A4', 1], ['C#5', 1], ['E5', 2]],
+  [['D5', 1.5], ['C5', 0.5], ['Bb4', 1], ['A4', 1]],
+  [['G4', 1], ['Bb4', 1], ['D5', 1], ['F5', 1]],
+  [['A4', 1], ['G4', 1], ['F4', 2]],
+  [['E4', 1], ['A4', 1], ['C#5', 1], ['A4', 1]],
 ];
-const CHORDS_A = [['A', 'm'], ['A', 'm'], ['F', 'M'], ['E', 'M'], ['A', 'm'], ['D', 'm'], ['F', 'M'], ['E', 'M']];
+const CHORDS_A = [['D', 'm'], ['F', 'M'], ['Bb', 'M'], ['A', 'M'], ['D', 'm'], ['G', 'm'], ['Bb', 'M'], ['A', 'M']];
 
-// Thema B (angespannt, Chromatik und kurze Stöße) – für Missionen mit hoher Intensität.
+// Zweites Thema für angespannte Einsätze: Chromatik und kurze Stöße.
 const THEME_B = [
-  [['A4', .5], ['Bb4', .5], ['A4', .5], ['E4', .5], ['A4', 2]],
-  [['C5', 1], ['B4', .5], ['A4', .5], ['G4', 1], ['F4', 1]],
-  [['D4', .5], ['E4', .5], ['F4', .5], ['E4', .5], ['D4', 2]],
-  [['E4', 1], ['G#4', 1], ['B4', 2]],
-  [['A4', .5], ['B4', .5], ['C5', 1], ['B4', .5], ['A4', .5], ['G4', 1]],
-  [['F4', 1], ['E4', 1], ['D4', 2]],
-  [['C5', .5], ['D5', .5], ['E5', 1], ['C5', 1], ['A4', 1]],
-  [['E4', 1], ['G#4', 1], ['E5', 2]],
+  [['D4', .5], ['Eb4', .5], ['D4', .5], ['A3', .5], ['D4', 2]],
+  [['F4', 1], ['E4', .5], ['D4', .5], ['C#4', 1], ['D4', 1]],
+  [['F4', 1], ['G4', 1], ['A4', 2]],
+  [['C#5', 1], ['B4', .5], ['A4', .5], ['E4', 2]],
+  [['D5', .5], ['C5', .5], ['Bb4', .5], ['A4', .5], ['G4', 2]],
+  [['G4', 1], ['Bb4', 1], ['Eb5', 2]],
+  [['D5', 1], ['C5', 1], ['Bb4', 2]],
+  [['C#5', .5], ['E5', .5], ['A4', 1], ['E4', 2]],
 ];
-const CHORDS_B = [['A', 'm'], ['A', 'm'], ['D', 'm'], ['E', 'M'], ['A', 'm'], ['D', 'm'], ['F', 'M'], ['E', 'M']];
+const CHORDS_B = [['D', 'm'], ['D', 'm'], ['Bb', 'M'], ['A', 'M'], ['D', 'm'], ['G', 'm'], ['Bb', 'M'], ['A', 'M']];
 
-/** Themen in 128 Positionen (16tel) je Phrase umwandeln: pos -> { midi, len } am Anfang eines Tons. */
+/** Thema in 128 Positionen (16tel) umwandeln: pos -> { midi, len } am Anfang eines Tons. */
 function buildLead(theme) {
   const arr = new Array(128).fill(null);
   let pos = 0;
@@ -67,17 +67,20 @@ const panFor = (x) => (Number.isFinite(x) ? Math.max(-1, Math.min(1, (x / FIELD_
 const jit = (f) => f * (1 + (Math.random() - 0.5) * 0.05);  // kleine Tonhöhenstreuung
 
 /**
- * createAudio() → { unlock, setMusic, setSfx, setAct, setIntensity, handleEvents, lobby, stop, jingle }
+ * createAudio() → { unlock, setMusic, setSfx, setAct, setIntensity, setEngines, handleEvents, lobby, stop, jingle }
  * Der AudioContext entsteht erst in unlock() (Nutzergeste nötig). Vor unlock() tut alles nichts.
  */
 export function createAudio() {
   let ctx = null;
-  let master = null, sfxBus = null, musicBus = null, noiseBuf = null;
+  let master = null, sfxBus = null, musicBus = null, engineBus = null, noiseBuf = null;
+  let engG = null, trkG = null, eng1 = null, eng2 = null;
   let musicOn = true, sfxOn = true;
   let act = 0;
   let intensity = 0.5;
   let mode = 'off';                 // 'off' | 'game' | 'lobby'
   let timer = null, nextTime = 0, step = 0;
+  let enginesN = 0;
+  let lastJingle = { kind: null, at: -10 };
   const voiceEnds = [];
 
   function build() {
@@ -85,7 +88,7 @@ export function createAudio() {
     if (!AC) return null;
     try { ctx = new AC(); } catch (_) { return null; }
     master = ctx.createGain();
-    master.gain.value = 0.85;
+    master.gain.value = 0.62;   // Reserve, damit zwölf gleichzeitige Effekte nicht clippen
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.knee.value = 10;
@@ -103,8 +106,45 @@ export function createAudio() {
     noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    buildEngines();
     applyLevels(0);
     return ctx;
+  }
+
+  /** Dauer-Motor und Kettenrollen: laufen immer, Lautstärke folgt setEngines. Ohne Klicks (nur Zielwerte). */
+  function buildEngines() {
+    engineBus = ctx.createGain();
+    engineBus.connect(sfxBus);
+    engG = ctx.createGain();
+    engG.gain.value = 0;
+    engG.connect(engineBus);
+    eng1 = ctx.createOscillator();
+    eng1.type = 'sawtooth';
+    eng1.frequency.value = 36;
+    const l1 = biquad('lowpass', 260, 0.7);
+    eng1.connect(l1);
+    l1.connect(engG);
+    eng2 = ctx.createOscillator();
+    eng2.type = 'square';
+    eng2.frequency.value = 72;
+    const l2 = biquad('lowpass', 300, 0.7);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.35;
+    eng2.connect(l2);
+    l2.connect(g2);
+    g2.connect(engG);
+    eng1.start();
+    eng2.start();
+    trkG = ctx.createGain();
+    trkG.gain.value = 0;
+    trkG.connect(engineBus);
+    const trk = ctx.createBufferSource();
+    trk.buffer = noiseBuf;
+    trk.loop = true;
+    const tb = biquad('bandpass', 150, 0.6);
+    trk.connect(tb);
+    tb.connect(trkG);
+    trk.start(0, Math.random());
   }
 
   function applyLevels(tc = 0.05) {
@@ -150,7 +190,7 @@ export function createAudio() {
 
   /** Ton mit Hüllkurve, optional mit Tiefpass und Tonhöhenfall. */
   function tone(out, t, o) {
-    const { type = 'sine', f, f2 = null, a = 0.004, d = 0.2, peak = 0.5, lp = null, lpQ = 1, bp = null, vib = 0, vibDepth = 0 } = o;
+    const { type = 'sine', f, f2 = null, a = 0.004, d = 0.2, peak = 0.5, lp = null, lpQ = 1, vib = 0, vibDepth = 0 } = o;
     const osc = ctx.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(f, t);
@@ -162,7 +202,6 @@ export function createAudio() {
     osc.connect(g);
     let last = g;
     if (lp) { const f1 = biquad('lowpass', lp, lpQ); last.connect(f1); last = f1; }
-    if (bp) { const f1 = biquad('bandpass', bp, lpQ); last.connect(f1); last = f1; }
     last.connect(out);
     if (vib) {
       const lfo = ctx.createOscillator();
@@ -179,7 +218,7 @@ export function createAudio() {
     return osc;
   }
 
-  /** Rauschen mit Hüllkurve und Filter (bandpass, lowpass, highpass). */
+  /** Rauschen mit Hüllkurve und Filter (bandpass, lowpass, highpass); f2 wandert den Filter. */
   function noise(out, t, o) {
     const { d = 0.1, a = 0.002, peak = 0.4, type = 'bandpass', f = 1500, f2 = null, q = 1 } = o;
     const src = ctx.createBufferSource();
@@ -197,76 +236,33 @@ export function createAudio() {
     src.stop(t + a + d + 0.1);
   }
 
-  /** Halte-Ton für Musik und Pfeifen: Hüllkurve mit Sustain. */
-  function sustain(out, t, o) {
-    const { type = 'sawtooth', f, dur, peak = 0.1, a = 0.05, r = 0.1, lp = 1600, lpQ = 1, vib = 0, vibDepth = 0 } = o;
-    const osc = ctx.createOscillator();
-    osc.type = type;
-    osc.frequency.value = f;
-    if (vib) {
-      const lfo = ctx.createOscillator();
-      const lg = ctx.createGain();
-      lfo.frequency.value = vib;
-      lg.gain.value = vibDepth;
-      lfo.connect(lg);
-      lg.connect(osc.detune);
-      lfo.start(t);
-      lfo.stop(t + dur + r + 0.1);
-    }
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + a);
-    g.gain.setValueAtTime(peak, t + dur);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + r);
-    const flt = biquad('lowpass', lp, lpQ);
-    osc.connect(flt);
-    flt.connect(g);
-    g.connect(out);
-    osc.start(t);
-    osc.stop(t + dur + r + 0.1);
-  }
+  // ----- Klangbausteine für Panzer und Musik -----
 
-  // ----- Effekte -----
-  function leder(v, power = 1) {               // Ballschuss: Lederdumpf plus Luft
-    tone(v.out, v.t, { f: jit(120), f2: 46, d: 0.16, peak: 0.9 * power, a: 0.002 });
-    noise(v.out, v.t, { f: 900, f2: 2400, d: 0.22, peak: 0.22 * power, q: 0.7 });
+  /** Metallisches Klirren: unharmonische Teiltöne. */
+  function clank(out, t, peak = 0.3, base = 830) {
+    [[1, 1], [1.47, 0.6], [2.31, 0.4]].forEach(([r, p]) => {
+      tone(out, t, { f: jit(base * r), d: 0.35, peak: peak * p, a: 0.002 });
+    });
+    noise(out, t, { type: 'highpass', f: 5000, d: 0.02, peak: peak * 0.5 });
   }
-  function stomp(out, t, peak = 0.35) {        // Stampfen einer kleinen Menge
-    tone(out, t, { f: 115, f2: 48, d: 0.16, peak, a: 0.003 });
-    noise(out, t, { type: 'lowpass', f: 500, d: 0.1, peak: peak * 0.35, q: 0.7 });
+  /** Glockenton: unharmonische Obertöne, lange Ausklingzeit. */
+  function bell(out, t, f, peak = 0.1, dur = 1.6) {
+    [[1, 1], [2.76, 0.4], [5.4, 0.2], [8.9, 0.1]].forEach(([r, p], i) => {
+      tone(out, t, { f: f * r, d: dur / (1 + i * 0.7), peak: peak * p, a: 0.002 });
+    });
   }
-  function clap(out, t, peak = 0.16) {          // Klatschen: drei kleine Schläge
-    for (const dt of [0, 0.012, 0.027]) {
-      noise(out, t + dt + Math.random() * 0.004, { f: 1400, d: 0.03, peak: peak * (0.8 + Math.random() * 0.4), q: 1.5 });
-    }
-  }
-  function whistle(out, t, dur, f, peak = 0.5, f2 = null) {   // Pfeife mit Vibrato
-    sustain(out, t, { type: 'sine', f, dur, peak, a: 0.02, r: 0.05, lp: 9000, vib: 26, vibDepth: 55 });
-    if (f2) {
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(f, t);
-      o.frequency.linearRampToValueAtTime(f2, t + dur);
-      const g = ctx.createGain();
-      g.gain.value = peak * 0.25;
-      o.connect(g);
-      g.connect(out);
-      o.start(t);
-      o.stop(t + dur + 0.1);
-    }
-    noise(out, t, { f: f, q: 22, d: dur, peak: peak * 0.12, a: 0.03 });   // Atem in der Pfeife
-  }
-  function brass(out, t, f, dur, peak = 0.18) {
-    const flt = biquad('lowpass', 500, 1.2);
+  /** Gedämpftes Blech (Wah-Hülle): Thema und tiefe Akkorde. */
+  function mutedBrass(out, t, f, dur, peak = 0.12) {
+    const flt = biquad('lowpass', 380, 3);
+    flt.frequency.setValueAtTime(380, t);
+    flt.frequency.exponentialRampToValueAtTime(900, t + 0.09);
+    flt.frequency.exponentialRampToValueAtTime(420, t + dur);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.03);
     g.gain.setValueAtTime(peak * 0.9, t + dur);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.2);
-    flt.frequency.setValueAtTime(500, t);
-    flt.frequency.exponentialRampToValueAtTime(2200, t + 0.06);
-    flt.frequency.exponentialRampToValueAtTime(900, t + dur);
-    for (const [type, det] of [['sawtooth', -6], ['square', 5]]) {
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.15);
+    for (const [type, det] of [['sawtooth', -5], ['square', 6]]) {
       const o = ctx.createOscillator();
       o.type = type;
       o.frequency.value = f;
@@ -278,178 +274,182 @@ export function createAudio() {
     flt.connect(g);
     g.connect(out);
   }
-  function horn(out, t, f, dur, peak = 0.22) {  // tiefes Stadionhorn
-    const flt = biquad('lowpass', 350, 2);
-    flt.frequency.setValueAtTime(320, t);
-    flt.frequency.exponentialRampToValueAtTime(950, t + 0.12);
-    flt.frequency.exponentialRampToValueAtTime(600, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.08);
-    g.gain.setValueAtTime(peak * 0.9, t + dur);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.3);
-    for (const [type, det] of [['sawtooth', -9], ['sawtooth', 9]]) {
-      const o = ctx.createOscillator();
-      o.type = type;
-      o.frequency.value = f;
-      o.detune.value = det;
-      const lfo = ctx.createOscillator();
-      const lg = ctx.createGain();
-      lfo.frequency.value = 5;
-      lg.gain.value = 12;
-      lfo.connect(lg);
-      lg.connect(o.detune);
-      lfo.start(t);
-      lfo.stop(t + dur + 0.4);
-      o.connect(flt);
-      o.start(t);
-      o.stop(t + dur + 0.4);
-    }
-    flt.connect(g);
-    g.connect(out);
+  /** Gezupfter Bass (Pizzicato). */
+  function pluck(out, t, f, peak = 0.3) {
+    tone(out, t, { type: 'triangle', f, d: 0.26, peak, a: 0.003, lp: 1100 });
+    tone(out, t, { type: 'sine', f: f * 2, d: 0.08, peak: peak * 0.2, a: 0.002 });
+  }
+  /** Marschierende Trommel mit Besen: Schlag plus Wischer. */
+  function snare(out, t, peak = 0.2) {
+    noise(out, t, { f: 2200, q: 0.9, d: 0.12, peak, a: 0.004 });
+    tone(out, t, { f: 190, f2: 150, d: 0.06, peak: peak * 0.5 });
+    noise(out, t + 0.01, { f: 4000, q: 1.2, d: 0.03, peak: peak * 0.3 });
+  }
+  /** Handtrommel (Darbuka-artig): gespannte Membran plus Schlag. */
+  function handDrum(out, t, peak = 0.25) {
+    tone(out, t, { f: 210, f2: 115, d: 0.2, peak, a: 0.002 });
+    noise(out, t, { type: 'highpass', f: 1500, d: 0.03, peak: peak * 0.4 });
+  }
+  /** Bassdrum für die Festung. */
+  function kick(out, t, peak = 0.6) {
+    tone(out, t, { f: 85, f2: 38, d: 0.3, peak, a: 0.002 });
+    noise(out, t, { type: 'lowpass', f: 300, d: 0.05, peak: peak * 0.3 });
+  }
+
+  // ----- Effekte -----
+
+  /** Schuss: trockener Knall, kurzer Bumm, mechanischer Rückstoßklick. Gegner etwas tiefer und ferner. */
+  function shot(out, t, enemy) {
+    const j = enemy ? 0.9 : 1.1;
+    const g = enemy ? 0.7 : 1;
+    noise(out, t, { type: 'highpass', f: 1800, d: 0.04, peak: 0.5 * g });            // trockener Knall
+    tone(out, t, { f: jit(150 * j), f2: 60, d: 0.12, peak: 0.7 * g });               // tiefer Körper
+    tone(out, t + 0.02, { f: jit(70), f2: 35, d: 0.5, peak: 0.5 * g, lp: enemy ? 1800 : 3000 }); // Bumm
+    tone(out, t + 0.03, { type: 'square', f: 900, d: 0.01, peak: 0.18 * g });        // Verschluss
+    noise(out, t + 0.05, { f: 3000, d: 0.012, peak: 0.18 * g });                     // Rückstoßklick
   }
 
   function playEvent(ev) {
     switch (ev.type) {
       case 'fire': {
+        const v = voice(ev.x, 0.6);
+        if (!v) return;
+        shot(v.out, v.t, ev.owner && ev.owner.kind === 'e');
+        break;
+      }
+      case 'bounce': {                        // Querschläger: heller Metallton mit fallendem Pfeifen
         const v = voice(ev.x, 0.4);
         if (!v) return;
-        leder(v, ev.owner && ev.owner.kind === 'e' ? 0.7 : 1);
+        tone(v.out, v.t, { f: jit(2400), f2: 2000, d: 0.3, peak: 0.25 });
+        tone(v.out, v.t, { f: jit(3600), d: 0.2, peak: 0.1 });
+        tone(v.out, v.t, { type: 'sawtooth', f: 1800, f2: 400, d: 0.35, peak: 0.07, lp: 3000 });
         break;
       }
-      case 'bounce': {
-        const v = voice(ev.x, 0.1);
-        if (!v) return;
-        noise(v.out, v.t, { f: 2600, q: 6, d: 0.035, peak: 0.5 });
-        tone(v.out, v.t, { type: 'triangle', f: jit(1500), f2: 1100, d: 0.05, peak: 0.25 });
-        break;
-      }
-      case 'ballpop': {
+      case 'shellpop': {                      // kleiner Knall, wenn eine Granate verpufft
         const v = voice(ev.x, 0.15);
         if (!v) return;
-        tone(v.out, v.t, { f: jit(900), f2: 260, d: 0.12, peak: 0.5 });
-        noise(v.out, v.t, { type: 'highpass', f: 3000, d: 0.05, peak: 0.35 });
+        noise(v.out, v.t, { f: 1400, q: 2, d: 0.08, peak: 0.35 });
+        tone(v.out, v.t, { type: 'triangle', f: jit(500), f2: 250, d: 0.05, peak: 0.2 });
         break;
       }
-      case 'shield': {
+      case 'shield': {                        // Granate prallt am Schild
         const v = voice(ev.x, 0.4);
         if (!v) return;
         tone(v.out, v.t, { f: jit(2200), d: 0.35, peak: 0.25 });
         tone(v.out, v.t, { f: jit(6072), d: 0.18, peak: 0.1 });
-        tone(v.out, v.t, { f: jit(3140), d: 0.25, peak: 0.12 });
         break;
       }
-      case 'potdrop': {                       // Blechdose
-        const v = voice(ev.x, 0.7);
+      case 'minedrop': {                      // schwere Stahlscheibe auf dem Boden plus Klick
+        const v = voice(ev.x, 0.5);
         if (!v) return;
-        for (const r of [1, 2.32, 4.25, 6.63]) {
-          tone(v.out, v.t, { type: 'triangle', f: jit(380 * r), d: 0.6 / r, peak: 0.22 / r });
-        }
-        tone(v.out, v.t + 0.14, { type: 'triangle', f: jit(300), d: 0.4, peak: 0.2 });
-        noise(v.out, v.t, { type: 'highpass', f: 4000, d: 0.05, peak: 0.25 });
+        tone(v.out, v.t, { f: jit(90), f2: 50, d: 0.25, peak: 0.8 });
+        noise(v.out, v.t, { type: 'lowpass', f: 600, d: 0.2, peak: 0.4 });
+        noise(v.out, v.t + 0.12, { type: 'highpass', f: 4000, d: 0.01, peak: 0.3 });
+        tone(v.out, v.t + 0.12, { f: jit(700), d: 0.15, peak: 0.1 });
         break;
       }
-      case 'explode': {                       // tiefer, kreidiger Knall
+      case 'explode': {                       // tiefe Explosion mit Trümmern
         const v = voice(ev.x, 1.0, 2);
         if (!v) return;
-        tone(v.out, v.t, { f: 70, f2: 28, d: 0.9, peak: 1.0, a: 0.004 });
-        tone(v.out, v.t, { type: 'triangle', f: 110, f2: 45, d: 0.6, peak: 0.5 });
-        noise(v.out, v.t, { type: 'lowpass', f: 900, d: 0.7, peak: 0.5, q: 0.8 });
-        noise(v.out, v.t, { f: 3000, d: 0.12, peak: 0.25 });
+        tone(v.out, v.t, { f: 60, f2: 25, d: 1.0, peak: 1.0 });
+        noise(v.out, v.t, { type: 'lowpass', f: 800, d: 0.8, peak: 0.6, q: 0.8 });
+        for (let i = 0; i < 6; i++) {
+          noise(v.out, v.t + Math.random() * 0.6, { type: 'highpass', f: 2000, d: 0.05, peak: 0.15 });
+        }
         break;
       }
-      case 'cratebreak': {
+      case 'cratebreak': {                    // Kiste oder Mauerstück bricht
         const v = voice(panX(ev), 0.3);
         if (!v) return;
         noise(v.out, v.t, { f: 1100, q: 1.2, d: 0.25, peak: 0.6 });
         tone(v.out, v.t, { type: 'triangle', f: 180, f2: 90, d: 0.14, peak: 0.4 });
-        noise(v.out, v.t, { type: 'highpass', f: 3500, d: 0.08, peak: 0.3 });
         break;
       }
-      case 'kill': {                          // Metall-Geklapper mit fallender Tonhöhe
-        const v = voice(ev.x, 0.6, 1);
+      case 'kill': {                          // Gegner: Explosion plus reißendes Metall
+        const v = voice(ev.x, 0.8, 1);
         if (!v) return;
-        const base = ev.kind === 'p' ? 900 : 1500;
-        for (let i = 0; i < 5; i++) {
-          const t = v.t + i * 0.07;
-          tone(v.out, t, { type: 'square', f: jit(base * Math.pow(0.78, i)), d: 0.09, peak: 0.12, lp: 3000 });
-          noise(v.out, t, { f: base * 1.5, d: 0.05, peak: 0.18 });
-        }
+        tone(v.out, v.t, { f: 70, f2: 30, d: 0.6, peak: 0.7 });
+        noise(v.out, v.t, { type: 'lowpass', f: 900, d: 0.5, peak: 0.4 });
+        noise(v.out, v.t + 0.05, { f: 4000, f2: 1200, d: 0.6, peak: 0.25, q: 3 });
+        tone(v.out, v.t + 0.05, { type: 'sawtooth', f: 300, f2: 90, d: 0.5, peak: 0.1, lp: 1200 });
         break;
       }
-      case 'lampout': {                       // Lampe bricht, Summen erlischt
-        const v = voice(panX(ev), 1.0, 1);
+      case 'lifelost': {                      // Treffer: tiefer Schlag, dann Motor an und Ketten rollen aus dem Depot
+        const v = voice(panX(ev), 1.8, 1);
         if (!v) return;
-        noise(v.out, v.t, { type: 'highpass', f: 5000, d: 0.25, peak: 0.6 });
-        for (let i = 0; i < 5; i++) {
-          tone(v.out, v.t + 0.01 * i, { f: jit(2600 + Math.random() * 2000), d: 0.12, peak: 0.12 });
-        }
-        tone(v.out, v.t, { type: 'square', f: 110, f2: 30, d: 0.9, peak: 0.12, lp: 700 });
+        tone(v.out, v.t, { f: 110, f2: 35, d: 0.55, peak: 0.9 });
+        noise(v.out, v.t, { type: 'lowpass', f: 1200, d: 0.3, peak: 0.5 });
+        noise(v.out, v.t, { type: 'highpass', f: 2000, d: 0.05, peak: 0.4 });
+        tone(v.out, v.t + 0.25, { type: 'sawtooth', f: 40, f2: 70, a: 0.3, d: 0.9, peak: 0.12, lp: 400 });
+        noise(v.out, v.t + 0.25, { f: 220, q: 0.8, a: 0.3, d: 1.4, peak: 0.12 });
         break;
       }
-      case 'playerout': {
+      case 'playerout': {                     // letzter Panzer: größerer Schlag, Motor stirbt ab
         const v = voice(panX(ev), 1.6, 1);
         if (!v) return;
-        tone(v.out, v.t, { type: 'square', f: 120, f2: 25, d: 1.5, peak: 0.13, lp: 600 });
-        tone(v.out, v.t, { f: 80, f2: 40, d: 0.4, peak: 0.8 });
+        tone(v.out, v.t, { f: 70, f2: 25, d: 1.2, peak: 0.9 });
+        noise(v.out, v.t, { type: 'lowpass', f: 700, d: 1.0, peak: 0.5 });
+        tone(v.out, v.t + 0.1, { type: 'sawtooth', f: 120, f2: 30, d: 1.6, peak: 0.15, lp: 600 });
         break;
       }
-      case 'lampon': {                        // Relais klackt, Summen steigt
-        const v = voice(panX(ev), 0.9);
+      case 'lifegain': {                      // Reservepanzer kommt: Motor kommt an, Ketten, dann Klappern
+        const v = voice(panX(ev), 1.8);
         if (!v) return;
-        tone(v.out, v.t, { type: 'square', f: 320, d: 0.02, peak: 0.3, lp: 1200 });
-        noise(v.out, v.t, { f: 1800, d: 0.015, peak: 0.4 });
-        tone(v.out, v.t + 0.03, { type: 'sawtooth', f: 50, f2: 100, a: 0.25, d: 0.7, peak: 0.12, lp: 500 });
-        tone(v.out, v.t + 0.03, { f: 100, a: 0.3, d: 0.9, peak: 0.08 });
+        tone(v.out, v.t, { type: 'sawtooth', f: 50, f2: 90, a: 0.6, d: 1.3, peak: 0.12, lp: 500 });
+        noise(v.out, v.t, { f: 220, q: 0.8, a: 0.5, d: 1.4, peak: 0.1 });
+        clank(v.out, v.t + 1.2, 0.8, 520);
         break;
       }
-      case 'respawn': {                       // aufsteigende Töne und ein Schwung
-        const v = voice(ev.x, 0.6);
+      case 'respawn': {                       // Luke klappert
+        const v = voice(ev.x, 0.5);
         if (!v) return;
-        [392, 523, 659, 784].forEach((f, i) => tone(v.out, v.t + i * 0.07, { type: 'triangle', f: jit(f), d: 0.09, peak: 0.22 }));
-        noise(v.out, v.t, { type: 'highpass', f: 2000, f2: 6000, d: 0.4, peak: 0.12 });
+        clank(v.out, v.t, 0.9, 830);
+        clank(v.out, v.t + 0.12, 0.5, 520);
         break;
       }
-      case 'alert': {                         // Kehrmaschine dreht hoch
-        const v = voice(ev.x, 0.7, 1);
+      case 'alert': {                         // Motor dreht hoch
+        const v = voice(ev.x, 0.8, 1);
         if (!v) return;
-        tone(v.out, v.t, { type: 'sawtooth', f: 80, f2: 240, d: 0.6, peak: 0.18, lp: 900 });
-        tone(v.out, v.t, { type: 'square', f: 40, f2: 120, d: 0.6, peak: 0.08, lp: 500 });
+        tone(v.out, v.t, { type: 'sawtooth', f: 60, f2: 240, d: 0.8, peak: 0.2, lp: 900 });
+        tone(v.out, v.t, { type: 'square', f: 120, f2: 480, d: 0.8, peak: 0.08, lp: 1200 });
         break;
       }
-      case 'smoke': {
-        const v = voice(ev.x, 1.1);
+      case 'smoke': {                         // Rauchgranate zischt
+        const v = voice(ev.x, 1.3);
         if (!v) return;
-        noise(v.out, v.t, { f: 1200, f2: 800, d: 1.0, peak: 0.18, q: 0.6 });
+        noise(v.out, v.t, { f: 3000, q: 0.8, d: 1.2, peak: 0.15 });
+        tone(v.out, v.t, { type: 'triangle', f: 400, d: 0.05, peak: 0.1 });
         break;
       }
-      case 'bosshit': {                       // tiefes Horn plus Schlag
-        const v = voice(ev.x, 0.7, 2);
+      case 'bosshit': {                       // Koloss-Platte getroffen: Klang und dumpfer Schlag
+        const v = voice(ev.x, 0.6, 2);
         if (!v) return;
-        horn(v.out, v.t, 110, 0.5, 0.2);
-        noise(v.out, v.t, { f: 400, d: 0.15, peak: 0.3 });
+        clank(v.out, v.t, 0.8, 300);
+        tone(v.out, v.t, { f: 90, d: 0.3, peak: 0.5 });
         break;
       }
-      case 'bossphase': {
+      case 'bossphase': {                     // Koloss wechselt die Phase: Motorbrüllen und Warnton
         const v = voice(ev.x, 1.6, 2);
         if (!v) return;
-        horn(v.out, v.t, 110, 1.2, 0.22);
-        horn(v.out, v.t, 138.6, 1.2, 0.18);
-        horn(v.out, v.t, 165, 1.2, 0.16);
-        tone(v.out, v.t, { f: 70, f2: 35, d: 0.7, peak: 0.6 });
+        tone(v.out, v.t, { type: 'sawtooth', f: 55, f2: 40, d: 1.5, peak: 0.25, lp: 500 });
+        tone(v.out, v.t, { f: 50, f2: 25, d: 1.0, peak: 0.8 });
+        tone(v.out, v.t + 0.2, { type: 'square', f: 440, d: 0.4, peak: 0.1, lp: 1500 });
+        tone(v.out, v.t + 0.7, { type: 'square', f: 440, d: 0.4, peak: 0.1, lp: 1500 });
         break;
       }
-      case 'play': {
+      case 'play': {                          // Funk: kurzer Piep
         const v = voice(0, 0.3);
         if (!v) return;
-        whistle(v.out, v.t, 0.2, 2800, 0.45);
+        tone(v.out, v.t, { f: 660, d: 0.18, peak: 0.25 });
+        tone(v.out, v.t + 0.2, { f: 880, d: 0.18, peak: 0.25 });
         break;
       }
-      case 'missionstart': {                  // Schiedsrichter-Doppelpfiff
-        const v = voice(0, 1.0, 2);
+      case 'missionstart': {                  // Funkknistern und Zweitonsignal
+        const v = voice(0, 1.2, 2);
         if (!v) return;
-        whistle(v.out, v.t, 0.22, 2750, 0.5);
-        whistle(v.out, v.t + 0.3, 0.38, 2750, 0.5);
+        for (let i = 0; i < 6; i++) noise(v.out, v.t + i * 0.04, { type: 'highpass', f: 2000, d: 0.012, peak: 0.25 });
+        tone(v.out, v.t + 0.3, { f: 880, d: 0.2, peak: 0.25 });
+        tone(v.out, v.t + 0.55, { f: 660, d: 0.3, peak: 0.25 });
         break;
       }
       case 'missionclear': jingle('clear'); break;
@@ -461,8 +461,7 @@ export function createAudio() {
 
   function panX(ev) { return ev && Number.isFinite(ev.x) ? ev.x : 0; }
 
-  /** Kurze Jingles; 'clear' = Stoß aus Blech, 'over' = drei lange Pfiffe, 'finale' = Fanfare mit Klatschen. */
-  let lastJingle = { kind: null, at: -10 };
+  /** Jingles: 'clear' = Blech-Fanfare mit Motor, 'over' = Motor stirbt ab, 'finale' = Salven und Fanfare. */
   function jingle(kind) {
     if (!ctx) return;
     // Doppelaufruf (Ereignis plus direkter Aufruf) spielt nur einmal
@@ -473,19 +472,22 @@ export function createAudio() {
     if (!v) return;
     const t = v.t;
     if (kind === 'clear') {
-      const notes = [[220, 0.12], [277.2, 0.12], [329.6, 0.12], [440, 0.7]];
       let at = 0;
-      for (const [f, d] of notes) { brass(v.out, t + at, f, d, 0.2); at += d + 0.04; }
-      clap(v.out, t + 0.5, 0.12);
+      for (const [f, d] of [[293.7, 0.12], [349.2, 0.12], [440, 0.12], [587.3, 0.6]]) {
+        mutedBrass(v.out, t + at, f, d, 0.16);
+        at += d + 0.04;
+      }
+      tone(v.out, t + 0.7, { type: 'sawtooth', f: 60, f2: 300, d: 0.9, peak: 0.1, lp: 900 });
     } else if (kind === 'over') {
-      whistle(v.out, t, 0.9, 2600, 0.5);
-      whistle(v.out, t + 1.2, 0.9, 2600, 0.5);
-      whistle(v.out, t + 2.4, 1.6, 2600, 0.5, 1900);
+      tone(v.out, t, { type: 'sawtooth', f: 80, f2: 25, d: 2.2, peak: 0.2, lp: 600 });
+      mutedBrass(v.out, t + 0.2, 146.8, 0.8, 0.12);
+      mutedBrass(v.out, t + 1.1, 110, 0.8, 0.12);
+      mutedBrass(v.out, t + 2.0, 73.4, 1.6, 0.12);
     } else if (kind === 'finale') {
-      [220, 277.2, 329.6, 440].forEach((f, i) => brass(v.out, t + i * 0.09, f, 2.6, 0.17));
-      for (let i = 0; i < 12; i++) clap(v.out, t + 0.6 + i * 0.12, 0.2);
-      tone(v.out, t + 0.6, { f: 90, f2: 40, d: 0.4, peak: 0.6 });
-      whistle(v.out, t + 0.1, 0.5, 2800, 0.4);
+      for (let i = 0; i < 4; i++) shot(v.out, t + i * 0.28, false);
+      [146.8, 220, 293.7].forEach((f, i) => mutedBrass(v.out, t + 1.2 + i * 0.09, f, 2.6, 0.13));
+      kick(v.out, t + 1.2, 0.7);
+      bell(v.out, t + 2.2, 587.3, 0.08, 2.2);
     }
   }
 
@@ -507,88 +509,94 @@ export function createAudio() {
     timer = setTimeout(tick, 25);
   }
 
+  /**
+   * Ein 16tel. Grundlage überall: gezupfter Bass als Puls.
+   * Schicht 1 (ab Intensität 0.3): Schauplatz-Schlagzeug.
+   * Schicht 2 (ab 0.45) und Lobby: das Thema, gedämpftes Blech (im Schnee: Glocken).
+   * Schicht 3 (ab 0.5): tiefe Blechakkorde auf jedem zweiten Takt.
+   * Schicht 4 (ab 0.85): Stöße auf den Taktanfang.
+   */
   function scheduleStep(s, t) {
     const pos = s & 15;
     const bar = (s >> 4) & 7;
     const game = mode === 'game';
     const lobby = mode === 'lobby';
     if (!game && !lobby) return;
+    const terr = game ? act : 0;                     // Lobby klingt wie die Wüste, nur leiser und ohne Trommeln
     const useB = game && intensity >= 0.7;
     const theme = useB ? LEAD_B : LEAD_A;
     const chords = useB ? CHORDS_B : CHORDS_A;
-    const [rootL, q0] = chords[bar];
-    const turned = game && act === 3 && q0 === 'm';    // Akt 3: wird Dur
-    const q = turned ? 'M' : q0;
-    const rootPc = PC[rootL];
+    const [rootL, q] = chords[bar];
+    const root2 = midiOf(rootL + '2');
     const third = q === 'M' ? 4 : 3;
     const out = musicBus;
-    const lobbyF = lobby ? 0.6 : 1;
+    const quiet = lobby ? 0.6 : 1;
 
-    // Kontrabass-Puls: jeder Schlag
+    // Gezupfter Bass: Grundton, Quinte, Oktave, Quinte. In der Festung eine Oktave tiefer.
     if (pos % 4 === 0) {
       const offs = [0, 7, 12, 7][pos / 4];
-      const f = midiHz(midiOf(rootL + '2') + offs);
-      const dark = game && act === 1;
-      tone(out, t, { type: 'triangle', f, d: 0.36, peak: (dark ? 0.34 : 0.28) * lobbyF, a: 0.006, lp: dark ? 300 : 420 });
-      tone(out, t, { type: 'sine', f, d: 0.25, peak: 0.12 * lobbyF, a: 0.004 });
-      noise(out, t, { type: 'lowpass', f: 320, d: 0.03, peak: 0.08 * lobbyF });
+      const oct = terr === 3 ? -12 : 0;
+      pluck(out, t, midiHz(root2 + offs + oct), 0.34 * quiet);
     }
+    if (game && intensity >= 0.5 && pos === 10) pluck(out, t, midiHz(root2 + 19), 0.12);
 
-    // Stampfen und Klatschen der leeren Tribüne
-    if (pos === 0 || pos === 8) stomp(out, t, (game && intensity > 0.6 ? 0.3 : 0.22) * lobbyF);
-    if (pos === 4 || pos === 12) clap(out, t, (game ? 0.13 : 0.08) * lobbyF);
-    if (game && intensity >= 0.85 && pos % 4 === 2) stomp(out, t, 0.16);
-
-    // Bürstenschlagzeug (Schicht 1)
+    // Schauplatz-Schlagzeug
     if (game && intensity >= 0.3) {
-      if (pos % 2 === 0) noise(out, t, { f: 5500, q: 0.7, d: 0.06, peak: 0.025 });
-      if (pos === 4 || pos === 12) noise(out, t, { f: 1900, q: 0.9, d: 0.16, peak: 0.12, a: 0.01 });
+      if (terr === 0) {                       // Wüste: trocken und sparsam, Handtrommel
+        if (pos === 6 || pos === 14) handDrum(out, t, 0.22);
+      } else if (terr === 1) {                // Hafen: tief, Metall klirrt
+        if (pos === 0 || pos === 8) clank(out, t, 0.12, 830);
+        if (pos === 4 || pos === 12) snare(out, t, 0.08);   // leiser Besen
+      } else if (terr === 2) {                // Schnee: weiche Besen
+        if (pos === 4 || pos === 12) noise(out, t, { f: 4000, q: 0.8, d: 0.05, peak: 0.05 });
+      } else {                                // Festung: schwere Trommeln, Marschwirbel
+        if (pos === 0 || pos === 8) kick(out, t, 0.6);
+        if (pos === 4 || pos === 12) snare(out, t, 0.2);
+        if (pos % 2 === 1) noise(out, t, { f: 5500, q: 0.7, d: 0.05, peak: 0.02 });
+      }
     }
 
-    // Dunkler oder heller Pad-Akkord, einmal pro Takt
-    if (pos === 0 && game && (act === 1 || act === 3)) {
-      const r = midiOf(rootL + '3');
+    // Akkord-Bett in tiefem Blech, jeden zweiten Takt (nicht im Schnee)
+    if (game && intensity >= 0.5 && pos === 0 && bar % 2 === 0 && terr !== 2) {
+      const r = root2 + 12;
+      for (const m of [r, r + third, r + 7]) mutedBrass(out, t, midiHz(m), BAR * 0.9, 0.035);
+    }
+
+    // Schnee: kalte Glocken auf den Akkordtönen
+    if (game && terr === 2 && (pos === 2 || pos === 10)) {
+      const r = root2 + 24;
       const tones = [r, r + third, r + 7];
-      for (const m of tones) {
-        sustain(out, t, {
-          type: act === 1 ? 'sawtooth' : 'triangle',
-          f: midiHz(m), dur: BAR - 0.05, peak: (act === 1 ? 0.035 : 0.05),
-          a: 0.25, r: 0.4, lp: act === 1 ? 520 : 1100,
-        });
-      }
+      bell(out, t, midiHz(tones[(bar + (pos >> 3)) % 3]), 0.05, 1.8);
     }
 
-    // Regen (Akt 2): Arpeggio, Tropfen und Rauschen
-    if (game && act === 2) {
-      const r = midiOf(rootL + '4');
-      const tones = [r, r + third, r + 7, r + 12];
-      const idx = [0, 1, 2, 1][pos % 4];
-      tone(out, t, { type: 'sine', f: midiHz(tones[idx]), d: 0.1, peak: 0.03 });
-      if (pos === 2 || pos === 10) {
-        if (Math.random() < 0.5) tone(out, t, { f: 1700 + Math.random() * 1400, d: 0.06, peak: 0.035 });
-      }
-      if (pos === 0) noise(out, t, { type: 'highpass', f: 4500, d: BAR, peak: 0.012, a: 0.4 });
-    }
+    // Angespannt: Stöße
+    if (game && intensity >= 0.85 && pos === 0) mutedBrass(out, t, midiHz(root2 + 12), 0.3, 0.08);
 
-    // Spannungspuls (sehr hohe Intensität)
-    if (game && intensity >= 0.85 && pos % 4 === 0) {
-      tone(out, t, { f: 62, f2: 48, d: 0.2, peak: 0.14 });
-    }
-
-    // Melodica: das Thema (Schicht 2)
+    // Thema
     if (game ? intensity >= 0.45 : true) {
       const note = theme[((bar * 16) + pos) % 128];
       if (note) {
-        let m = note.midi;
-        if (turned && (m % 12) === ((rootPc + 3) % 12)) m += 1; // Terz zu Dur
         const dur = note.len * SIX;
-        sustain(out, t, {
-          type: 'sawtooth', f: midiHz(m), dur: dur * 0.92, peak: (lobby ? 0.075 : 0.12),
-          a: 0.05, r: 0.1, lp: lobby ? 1300 : 1700, vib: 5.2, vibDepth: 14,
-        });
-        noise(out, t, { f: midiHz(m) * 2, q: 8, d: dur, peak: 0.012, a: 0.05 });
+        if (terr === 2 && game) {
+          bell(out, t, midiHz(note.midi + 12), 0.09, Math.min(1.8, dur * 2));
+        } else {
+          mutedBrass(out, t, midiHz(note.midi), dur * 0.92, lobby ? 0.06 : 0.11);
+        }
       }
     }
+  }
+
+  /** Anzahl fahrender Spielerpanzer, 0..4: Motor und Ketten werden weich nachgeregelt. */
+  function setEnginesN(n) {
+    const k = Math.max(0, Math.min(4, Math.floor(Number(n) || 0)));
+    if (k === enginesN) return;
+    enginesN = k;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    engG.gain.setTargetAtTime(k ? 0.025 + 0.02 * k : 0, now, 0.25);
+    trkG.gain.setTargetAtTime(k ? 0.012 * k : 0, now, 0.4);
+    eng1.frequency.setTargetAtTime(36 + 4 * k, now, 0.3);
+    eng2.frequency.setTargetAtTime(72 + 8 * k, now, 0.3);
   }
 
   function setMode(m) {
@@ -606,8 +614,14 @@ export function createAudio() {
     },
     setMusic(on) { musicOn = !!on; applyLevels(0.1); },
     setSfx(on) { sfxOn = !!on; applyLevels(0.05); },
+    /** Schauplatz: 0 Wüste, 1 Hafen bei Nacht, 2 Schnee, 3 Festung. */
     setAct(n) { act = Math.max(0, Math.min(3, Math.floor(Number(n) || 0))); },
     setIntensity(v) { intensity = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0.5)); },
+    /**
+     * Anzahl fahrender Spielerpanzer, 0..4. Motor und Ketten werden weich nachgeregelt.
+     * Wiederholte gleiche Werte sind billig (keine Arbeit).
+     */
+    setEngines: setEnginesN,
     /** Ereignisse aus sim.drainEvents(game). */
     handleEvents(events) {
       if (!ctx || !Array.isArray(events)) return;
@@ -629,11 +643,12 @@ export function createAudio() {
     },
     /** Ruhigere Fassung für die Aufstellung. */
     lobby() { setMode('lobby'); },
-    /** Musik aus, Effekte bleiben. */
+    /** Musik aus, Effekte bleiben. Motor wird leise gestellt. */
     stop() {
       mode = 'off';
       if (timer) { clearTimeout(timer); timer = null; }
       applyLevels(0.3);
+      setEnginesN(0);
     },
     /** 'clear' (oder 'missionclear'), 'over' oder 'finale'. */
     jingle(kind) {

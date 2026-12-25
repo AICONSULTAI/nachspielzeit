@@ -67,13 +67,13 @@ body.joined { --ink: #10233b; --dim: rgba(16, 35, 59, .6); }
 #status.ok::before { background: #6ee38f; }
 #status.lost::before { background: #ff4d7d; }
 
-#pot {
+#mine {
   position: absolute; right: 14px; top: 12px; width: 88px; height: 88px; min-width: 64px; min-height: 64px; z-index: 5;
   border-radius: 50%; border: 3px solid var(--ink); background: rgba(16, 35, 59, .16); color: var(--ink);
   font: 700 19px/1 'Sofia Sans Condensed', sans-serif; letter-spacing: .06em; touch-action: none;
 }
-#pot.down { background: var(--ink); color: var(--c); }
-body.joined #pot.down { color: #10233b; }
+#mine.down { background: var(--ink); color: var(--c); }
+body.joined #mine.down { color: #10233b; }
 
 #join {
   position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -109,7 +109,7 @@ body.joined #pot.down { color: #10233b; }
   <div id="dots"></div>
 </div>
 <div id="status" role="status">verbinden</div>
-<button id="pot" type="button" aria-label="Rauchtopf legen">Topf</button>
+<button id="mine" type="button" aria-label="Rauchtopf legen">Topf</button>
 <div id="hint">Rechts tippen zum Beitreten</div>
 <div id="note" class="hidden"></div>
 
@@ -138,7 +138,7 @@ body.joined #pot.down { color: #10233b; }
   const $ = (id) => document.getElementById(id);
   const el = {
     zl: $('zl'), zr: $('zr'), ringL: $('ringL'), ringR: $('ringR'),
-    num: $('num'), lbl: $('lbl'), dots: $('dots'), status: $('status'), pot: $('pot'),
+    num: $('num'), lbl: $('lbl'), dots: $('dots'), status: $('status'), mine: $('mine'),
     hint: $('hint'), note: $('note'), join: $('join'), code: $('code'), go: $('go'), err: $('err'),
   };
 
@@ -151,12 +151,12 @@ body.joined #pot.down { color: #10233b; }
   let retryT = null;
   let wake = null;
   let link = 'verbinden';                       // verbinden | verbunden | verloren
-  let host = { seat: null, color: null, lamps: 0, alive: false };
+  let host = { seat: null, color: null, lives: 0, alive: false };
   let hostSeen = false;
 
   const L = { id: null, ax: 0, ay: 0, x: 0, y: 0 };
   const RZ = { id: null, ax: 0, ay: 0, x: 0, y: 0, lastAim: null };
-  let potId = null;
+  let mineId = null;
 
   // ----- Hilfen -----
   function deadzone(x, y) {
@@ -191,10 +191,10 @@ body.joined #pot.down { color: #10233b; }
   function validHost(d) {
     if (!d || typeof d !== 'object' || d.t !== 'st') return null;
     const seat = d.seat === null ? null : (Number.isInteger(d.seat) && d.seat >= 0 && d.seat <= 3 ? d.seat : undefined);
-    const lamps = Number.isFinite(d.lamps) ? Math.max(0, Math.min(10, Math.round(d.lamps))) : undefined;
+    const lives = Number.isFinite(d.lives) ? Math.max(0, Math.min(10, Math.round(d.lives))) : undefined;
     const color = d.color === null ? null : (typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : undefined);
-    if (seat === undefined || lamps === undefined || color === undefined || typeof d.alive !== 'boolean') return null;
-    return { seat, color, lamps, alive: d.alive };
+    if (seat === undefined || lives === undefined || color === undefined || typeof d.alive !== 'boolean') return null;
+    return { seat, color, lives, alive: d.alive };
   }
 
   // ----- Anzeige -----
@@ -216,11 +216,11 @@ body.joined #pot.down { color: #10233b; }
     document.body.classList.toggle('joined', joined);
     const hot = joined ? '#10233b' : '#f3f6ee';
     document.body.style.color = hot;
-    el.num.textContent = !hostSeen ? '–' : String(host.lamps);
+    el.num.textContent = !hostSeen ? '–' : String(host.lives);
     el.lbl.textContent = !hostSeen ? '' : !joined ? 'Noch nicht dabei' : host.alive ? 'Lampen' : 'Mast dunkel';
     el.dots.innerHTML = '';
     if (joined) {
-      for (let i = 0; i < host.lamps; i++) el.dots.appendChild(document.createElement('b'));
+      for (let i = 0; i < host.lives; i++) el.dots.appendChild(document.createElement('b'));
     }
     el.hint.textContent = !hostSeen
       ? (link === 'verbunden' ? 'Warte auf den Bildschirm' : '')
@@ -250,7 +250,7 @@ body.joined #pot.down { color: #10233b; }
     } else {
       RZ.lastAim = null;
     }
-    return { t: 'in', mx, my, aim, autoAim: aim === null, fire, pot: potId !== null };
+    return { t: 'in', mx, my, aim, autoAim: aim === null, fire, mine: mineId !== null };
   }
 
   function placeRing(ring, x, y) {
@@ -296,21 +296,21 @@ body.joined #pot.down { color: #10233b; }
   bindZone(el.zl, 'L');
   bindZone(el.zr, 'R');
 
-  el.pot.addEventListener('pointerdown', (e) => {
+  el.mine.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (potId === null) potId = e.pointerId;
-    el.pot.classList.add('down');
-    try { el.pot.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
+    if (mineId === null) mineId = e.pointerId;
+    el.mine.classList.add('down');
+    try { el.mine.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
   });
-  const potUp = (e) => {
-    if (e.pointerId !== potId) return;
-    potId = null;
-    el.pot.classList.remove('down');
+  const mineUp = (e) => {
+    if (e.pointerId !== mineId) return;
+    mineId = null;
+    el.mine.classList.remove('down');
   };
-  el.pot.addEventListener('pointerup', potUp);
-  el.pot.addEventListener('pointercancel', potUp);
-  el.pot.addEventListener('lostpointercapture', potUp);
+  el.mine.addEventListener('pointerup', mineUp);
+  el.mine.addEventListener('pointercancel', mineUp);
+  el.mine.addEventListener('lostpointercapture', mineUp);
 
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -324,7 +324,7 @@ body.joined #pot.down { color: #10233b; }
     hostSeen = true;
     const prev = host;
     host = h;
-    if (prev.seat !== null && h.lamps < prev.lamps) vibrate([120, 60, 120]);
+    if (prev.seat !== null && h.lives < prev.lives) vibrate([120, 60, 120]);
     if (link !== 'verbunden') setLink('verbunden');
     render();
   }

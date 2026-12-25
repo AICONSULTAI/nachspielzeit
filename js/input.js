@@ -16,9 +16,9 @@ export const STICK_RADIUS = 64; // Touch: Weg in CSS-Pixeln für volle Auslenkun
 
 // Tasten, die das Spiel benutzt. Nur für diese wird preventDefault gerufen, und nur wenn aktiv.
 const KEYMAP = {
-  mouse:  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', pot: 'Space' },
-  arrows: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: ['Enter', 'NumpadEnter'], pot: ['ShiftRight'] },
-  ijkl:   { up: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL', fire: ['KeyO'], pot: ['KeyU'] },
+  mouse:  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', mine: 'Space' },
+  arrows: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', fire: ['Enter', 'NumpadEnter'], mine: ['ShiftRight'] },
+  ijkl:   { up: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL', fire: ['KeyO'], mine: ['KeyU'] },
 };
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space',
@@ -28,7 +28,7 @@ const GAME_KEYS = new Set([
 // Tasten, die in der Lobby einem Gerät beitreten (Feuertaste des Geräts)
 const FIRE_KEY_DEVICE = { Enter: 'arrows', NumpadEnter: 'arrows', KeyO: 'ijkl' };
 
-const NEUTRAL = Object.freeze({ mx: 0, my: 0, aim: null, autoAim: false, fire: false, pot: false });
+const NEUTRAL = Object.freeze({ mx: 0, my: 0, aim: null, autoAim: false, fire: false, mine: false });
 const neutral = () => ({ ...NEUTRAL });
 
 // ---------- reine Hilfsfunktionen ----------
@@ -87,7 +87,7 @@ export function gamepadState(gp) {
     aim: aiming ? Math.atan2(R.y, R.x) : null,
     autoAim: !aiming,
     fire: pressed(7) || pressed(0),   // RT oder A
-    pot: pressed(6) || pressed(1),    // LT oder B
+    mine: pressed(6) || pressed(1),    // LT oder B
     pause: pressed(9),                // Start
   };
 }
@@ -102,10 +102,10 @@ const TOUCH_CSS = `
 .nsz-touch .nsz-stick.on{display:block}
 .nsz-touch .nsz-knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;
   background:rgba(243,246,238,.75)}
-.nsz-touch .nsz-pot{position:absolute;right:18px;bottom:18px;width:76px;height:76px;min-width:64px;min-height:64px;border-radius:50%;
+.nsz-touch .nsz-mine{position:absolute;right:18px;bottom:18px;width:76px;height:76px;min-width:64px;min-height:64px;border-radius:50%;
   border:2px solid rgba(243,246,238,.7);background:rgba(16,35,59,.55);color:#f3f6ee;font:700 15px/1 system-ui,sans-serif;
   pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
-.nsz-touch .nsz-pot.down{background:rgba(255,207,51,.85);color:#10233b}
+.nsz-touch .nsz-mine.down{background:rgba(255,207,51,.85);color:#10233b}
 `;
 
 function isCoarsePointer() {
@@ -125,7 +125,7 @@ function isCoarsePointer() {
  * createInput({ screenToField, getPlayer, touchContainer?, touchEnabled? })
  * screenToField(clientX, clientY) -> {x, y} in Feldkoordinaten.
  * getPlayer(playerId) -> {x, y} | null.
- * touchContainer: Element, in dem die zwei Sticks und der Topf-Knopf entstehen (nur bei Touch).
+ * touchContainer: Element, in dem die zwei Sticks und der Mine-Knopf entstehen (nur bei Touch).
  */
 export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled } = {}) {
   const down = new Set();                          // gehaltene KeyboardEvent.code
@@ -149,7 +149,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     left: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null },
     right: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, lastAim: null },
   };
-  const touch = { potId: null, potEl: null, root: null };
+  const touch = { mineId: null, mineEl: null, root: null };
 
   function emitJoin(deviceId) {
     if (!lobby) return;
@@ -163,7 +163,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     sticks.left.id = null;
     sticks.right.id = null;
     sticks.right.lastAim = null;
-    touch.potId = null;
+    touch.mineId = null;
     drawTouch();
   }
 
@@ -249,15 +249,15 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       sticks[side].el = st;
       sticks[side].knob = kn;
     }
-    const pot = document.createElement('button');
-    pot.type = 'button';
-    pot.className = 'nsz-pot';
-    pot.textContent = 'Topf';
-    pot.setAttribute('aria-label', 'Rauchtopf legen');
-    root.appendChild(pot);
+    const mine = document.createElement('button');
+    mine.type = 'button';
+    mine.className = 'nsz-mine';
+    mine.textContent = 'Mine';
+    mine.setAttribute('aria-label', 'Mine legen');
+    root.appendChild(mine);
     touchContainer.appendChild(root);
     touch.root = root;
-    touch.potEl = pot;
+    touch.mineEl = mine;
     touchContainer.addEventListener('pointerdown', onTouchDown);
     touchContainer.addEventListener('pointermove', onTouchMove);
     touchContainer.addEventListener('pointerup', onTouchUp);
@@ -268,7 +268,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   function drawTouch() {
     if (!touch.root) return;
     touch.root.classList.toggle('on', touchVisible());
-    touch.potEl.classList.toggle('down', touch.potId !== null);
+    touch.mineEl.classList.toggle('down', touch.mineId !== null);
     for (const side of ['left', 'right']) {
       const s = sticks[side];
       if (!s.el) continue;
@@ -287,8 +287,8 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
 
   function onTouchDown(e) {
     if (disposed || e.pointerType !== 'touch' || !touchVisible()) return;
-    if (touch.potEl && (e.target === touch.potEl || touch.potEl.contains(e.target))) {
-      if (touch.potId === null) touch.potId = e.pointerId;
+    if (touch.mineEl && (e.target === touch.mineEl || touch.mineEl.contains(e.target))) {
+      if (touch.mineId === null) touch.mineId = e.pointerId;
       drawTouch();
       e.preventDefault();
       return;
@@ -327,7 +327,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
         if (side === 'right') s.lastAim = null;
       }
     }
-    if (touch.potId === e.pointerId) touch.potId = null;
+    if (touch.mineId === e.pointerId) touch.mineId = null;
     drawTouch();
   }
 
@@ -346,7 +346,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       if (v.x !== 0 || v.y !== 0) R.lastAim = Math.atan2(v.y, v.x);
       aim = R.lastAim;
     }
-    return { mx, my, aim, autoAim: aim === null, fire, pot: touch.potId !== null };
+    return { mx, my, aim, autoAim: aim === null, fire, mine: touch.mineId !== null };
   }
 
   // ----- Gamepads -----
@@ -383,7 +383,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       const gp = padsSeen[i];
       if (!gp) { padStates[i] = null; continue; }
       const st = gamepadState(gp);
-      padStates[i] = { mx: st.mx, my: st.my, aim: st.aim, autoAim: st.autoAim, fire: st.fire, pot: st.pot };
+      padStates[i] = { mx: st.mx, my: st.my, aim: st.aim, autoAim: st.autoAim, fire: st.fire, mine: st.mine };
       if (st.pause) anyStart = true;
       const dev = 'pad' + i;
       if (risingEdge(prevFire[dev], st.fire)) emitJoin(dev);
@@ -424,7 +424,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
         }
         return {
           mx: v.mx, my: v.my, aim, autoAim: aim === null,
-          fire: mouse.left, pot: mouse.right || keyHeld('mouse', 'pot'),
+          fire: mouse.left, mine: mouse.right || keyHeld('mouse', 'mine'),
         };
       }
       case 'arrows':
@@ -433,7 +433,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
           left: keyHeld(deviceId, 'left'), right: keyHeld(deviceId, 'right'),
           up: keyHeld(deviceId, 'up'), down: keyHeld(deviceId, 'down'),
         });
-        return { mx: v.mx, my: v.my, aim: null, autoAim: true, fire: keyHeld(deviceId, 'fire'), pot: keyHeld(deviceId, 'pot') };
+        return { mx: v.mx, my: v.my, aim: null, autoAim: true, fire: keyHeld(deviceId, 'fire'), mine: keyHeld(deviceId, 'mine') };
       }
       case 'touch':
         return touchVisible() ? touchInput() : neutral();
@@ -448,24 +448,24 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
           return s ? { ...s } : neutral();
         }
         const inp = remoteInput(i);
-        return inp ? { mx: inp.mx, my: inp.my, aim: inp.aim, autoAim: inp.autoAim, fire: inp.fire, pot: inp.pot } : neutral();
+        return inp ? { mx: inp.mx, my: inp.my, aim: inp.aim, autoAim: inp.autoAim, fire: inp.fire, mine: inp.mine } : neutral();
       }
     }
   }
 
   function labels(deviceId) {
     const L = {
-      mouse: { name: 'Maus & WASD', move: 'WASD', aim: 'Maus', fire: 'Linke Taste', pot: 'Leertaste / rechte Taste' },
-      arrows: { name: 'Pfeiltasten', move: 'Pfeiltasten', aim: 'Automatisch', fire: 'Enter', pot: 'Rechte Umschalt' },
-      ijkl: { name: 'IJKL', move: 'I J K L', aim: 'Automatisch', fire: 'O', pot: 'U' },
-      touch: { name: 'Touchscreen', move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', pot: 'Topf-Knopf' },
-      bot: { name: 'Bot', move: 'KI', aim: 'KI', fire: 'KI', pot: 'KI' },
+      mouse: { name: 'Maus & WASD', move: 'WASD', aim: 'Maus', fire: 'Linke Taste', mine: 'Leertaste / rechte Taste' },
+      arrows: { name: 'Pfeiltasten', move: 'Pfeiltasten', aim: 'Automatisch', fire: 'Enter', mine: 'Rechte Umschalt' },
+      ijkl: { name: 'IJKL', move: 'I J K L', aim: 'Automatisch', fire: 'O', mine: 'U' },
+      touch: { name: 'Touchscreen', move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' },
+      bot: { name: 'Bot', move: 'KI', aim: 'KI', fire: 'KI', mine: 'KI' },
     };
     for (let i = 0; i < 4; i++) {
-      L['pad' + i] = { name: `Controller ${i + 1}`, move: 'Linker Stick', aim: 'Rechter Stick', fire: 'RT oder A', pot: 'LT oder B' };
-      L['phone' + i] = { name: `Handy ${i + 1}`, move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', pot: 'Topf-Knopf' };
+      L['pad' + i] = { name: `Controller ${i + 1}`, move: 'Linker Stick', aim: 'Rechter Stick', fire: 'RT oder A', mine: 'LT oder B' };
+      L['phone' + i] = { name: `Handy ${i + 1}`, move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' };
     }
-    return { ...(L[deviceId] || { name: '', move: '', aim: '', fire: '', pot: '' }) };
+    return { ...(L[deviceId] || { name: '', move: '', aim: '', fire: '', mine: '' }) };
   }
 
   // ----- Listener -----

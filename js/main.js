@@ -6,10 +6,10 @@ import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { createInput } from './input.js';
 import { createRemote } from './remote.js';
-import { createUI, ENEMY_NOTES, COLORS } from './ui.js';
+import { createUI, ENEMY_NOTES, COLORS, missionName } from './ui.js';
 
 const DT = 1 / 60;
-const STORE = 'nachspielzeit';
+const STORE = 'kettenreaktion';
 const canvas = document.getElementById('scene');
 const touchLayer = document.getElementById('touch');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -18,14 +18,14 @@ const coarse = matchMedia('(pointer: coarse)');
 const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
 const saved = { ...load(), ...(window.claude?.hot?.data || {}) };
 const prefs = {
-  lamps: saved.lamps === 'inf' ? Infinity : Number.isInteger(saved.lamps) && saved.lamps >= 1 && saved.lamps <= 10 ? saved.lamps : 3,
+  lives: saved.lives === 'inf' ? Infinity : Number.isInteger(saved.lives) && saved.lives >= 1 && saved.lives <= 10 ? saved.lives : 3,
   ff: !!saved.ff,
   sfx: saved.sfx !== false,
   music: saved.music !== false,
   reached: Math.max(0, Math.min(MISSIONS.length - 1, saved.reached | 0)),
   seenIntro: !!saved.seenIntro,
 };
-const serialized = () => ({ ...prefs, lamps: prefs.lamps === Infinity ? 'inf' : prefs.lamps });
+const serialized = () => ({ ...prefs, lives: prefs.lives === Infinity ? 'inf' : prefs.lives });
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(serialized())); } catch { /* sandbox */ } };
 window.claude?.hot?.snapshot?.(serialized);
 
@@ -64,8 +64,11 @@ addEventListener('keydown', (e) => {
 addEventListener('click', (e) => { if (e.detail > 0) e.target.closest?.('button')?.blur(); });
 
 /* ---------- Geräte ---------- */
-const BOT_LABELS = { name: 'KI', move: '', aim: '', fire: '', pot: '' };
-const labelsFor = (id) => (id === 'bot' ? BOT_LABELS : input.labels(id));
+const BOT_LABELS = { name: 'KI', move: '', aim: '', fire: '', mine: '' };
+const labelsFor = (id) => {
+  const l = id === 'bot' ? BOT_LABELS : input.labels(id);
+  return l.mine === 'Topf-Knopf' ? { ...l, mine: 'Minen-Knopf' } : l;
+};
 const taken = (id) => id !== 'bot' && seats.some((s) => s?.device === id);
 const phonePads = () => (remote?.pads || []).map((p, i) => (p?.connected ? i : -1)).filter((i) => i >= 0);
 // wie input.js: padN ist das N-te angeschlossene Gamepad
@@ -103,14 +106,14 @@ function onJoin(device) {
 /* ---------- Aufstellung ---------- */
 function lobbyModel() {
   return {
-    seats, choosing, lamps: prefs.lamps, ff: prefs.ff, sound: prefs.sfx || prefs.music,
+    seats, choosing, lives: prefs.lives, ff: prefs.ff, sound: prefs.sfx || prefs.music,
     mission: MISSIONS[missionPick], missionIndex: missionPick, reached: prefs.reached,
     options: choosing == null ? [] : deviceOptions(), labels: labelsFor, touchOnly: coarse.matches,
   };
 }
 function renderLobby() { ui.lobby(lobbyModel()); }
 function lobbyChanged() {
-  renderer.setLobby({ seats: seats.map((s) => s && { bot: s.device === 'bot' }), lamps: prefs.lamps });
+  renderer.setLobby({ seats: seats.map((s) => s && { bot: s.device === 'bot' }), lives: prefs.lives });
   renderLobby();
 }
 
@@ -150,7 +153,7 @@ function enterLobby() {
 }
 
 /* ---------- Spiel ---------- */
-function start({ seats: s, lamps = prefs.lamps, friendlyFire = prefs.ff, startMission: index = missionPick, seed } = {}) {
+function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMission: index = missionPick, seed } = {}) {
   if (s) seats = [0, 1, 2, 3].map((i) => (s[i] ? { device: s[i].device || (s[i].bot ? 'bot' : 'arrows') } : null));
   ui.pause(null); ui.end(null); ui.cleared(null);
   setState('game');
@@ -160,7 +163,7 @@ function start({ seats: s, lamps = prefs.lamps, friendlyFire = prefs.ff, startMi
   acc = 0;
   game = createGame({
     seats: seats.map((x) => x && { bot: x.device === 'bot' }),
-    lamps, friendlyFire, startMission: index, seed: seed ?? ((Math.random() * 1e9) | 0),
+    lives, friendlyFire, startMission: index, seed: seed ?? ((Math.random() * 1e9) | 0),
   });
   if (!game.tiles) startMission(game, index);
   renderer.setMode('game');
@@ -176,10 +179,10 @@ function missionBegins() {
   if (i > prefs.reached) { prefs.reached = i; save(); }
   snapshot = {
     index: i,
-    players: game.players.map((p) => p && { lamps: p.lamps, out: p.out, kills: p.kills }),
+    players: game.players.map((p) => p && { lives: p.lives, out: p.out, kills: p.kills }),
   };
   ui.cleared(null);
-  ui.briefing(MISSIONS[i], newEnemies(i, seats.filter(Boolean).length));
+  ui.briefing(i, MISSIONS[i], newEnemies(i, seats.filter(Boolean).length));
 }
 
 // Gegnertypen, die in dieser Mission zum ersten Mal auftauchen
@@ -196,7 +199,7 @@ function restart() {
   if (!game || !snapshot) return;
   snapshot.players.forEach((s, i) => {
     const p = game.players[i];
-    if (p && s) { p.lamps = s.lamps; p.out = s.out; p.kills = s.kills; }
+    if (p && s) { p.lives = s.lives; p.out = s.out; p.kills = s.kills; }
   });
   drainEvents(game);
   startMission(game, snapshot.index);
@@ -225,9 +228,9 @@ function dispatch() {
       if (loaded !== e.index) missionBegins();
     } else if (e.type === 'missionclear') {
       ui.cleared({
-        label: MISSIONS[e.index].label,
+        label: missionName(e.index),
         kills: game.players.map((p, i) => p && [i, p.kills - (snapshot.players[i]?.kills || 0)]).filter(Boolean),
-        spare: [4, 9, 14].includes(e.index) && Number.isFinite(game.settings.lamps),
+        spare: [4, 9, 14].includes(e.index) && Number.isFinite(game.settings.lives),
       });
       loaded = -1;
     } else if (e.type === 'over' || e.type === 'finale') {
@@ -243,7 +246,7 @@ function showEnd() {
   setState('end');
   ui.cleared(null);
   ui.end({
-    kind, label: MISSIONS[game.missionIndex].label, name: MISSIONS[game.missionIndex].name,
+    kind, label: missionName(game.missionIndex), name: MISSIONS[game.missionIndex].name,
     rows: game.players.map((p, i) => p && { i, kills: p.kills, deaths: p.deaths }).filter(Boolean),
   });
   // Fokus erst setzen, wenn niemand mehr die Feuertaste hält
@@ -304,10 +307,10 @@ function syncPhones() {
     if (!remote.pads[k]?.connected) { padStates[k] = ''; continue; }
     const seat = seats.findIndex((s) => s?.device === `phone${k}`);
     const p = game?.players[seat];
-    const lamps = p ? p.lamps : prefs.lamps;
+    const lives = p ? p.lives : prefs.lives;
     const msg = {
-      seat: seat < 0 ? null : seat, color: seat < 0 ? '#f3f6ee' : COLORS[seat],
-      lamps: Number.isFinite(lamps) ? lamps : 10, alive: p ? p.alive : true,
+      seat: seat < 0 ? null : seat, color: seat < 0 ? '#f4f1e6' : COLORS[seat],
+      lives: Number.isFinite(lives) ? lives : 10, alive: p ? p.alive : true,
     };
     const sig = JSON.stringify(msg);
     if (padStates[k] !== sig) { padStates[k] = sig; remote.sendState(k, msg); }
@@ -403,7 +406,7 @@ function frame(t) {
     dispatch();
     if (unlocked) {
       const foes = game.enemies.filter((e) => e.alive).length;
-      audio.setIntensity(game.phase === 'play' ? Math.min(1, foes / 8 + game.balls.length / 16) : 0.1);
+      audio.setIntensity(game.phase === 'play' ? Math.min(1, foes / 8 + game.shells.length / 16) : 0.1);
     }
     if (game.phase === 'over' || game.phase === 'finale') {
       endT -= dt;
@@ -428,7 +431,7 @@ function boot() {
   ui = createUI({
     skip: () => { enterLobby(); },
     rewatch: () => enterIntro(),
-    lamps: (v) => { prefs.lamps = v; save(); lobbyChanged(); },
+    lives: (v) => { prefs.lives = v; save(); lobbyChanged(); },
     friendlyFire: () => { prefs.ff = !prefs.ff; save(); renderLobby(); },
     sound: () => { const v = !(prefs.sfx || prefs.music); prefs.sfx = prefs.music = v; save(); applySound(); renderLobby(); },
     sfx: () => { prefs.sfx = !prefs.sfx; save(); applySound(); ui.pause(pauseModel()); },
@@ -457,7 +460,7 @@ function boot() {
     renderer = createRenderer(canvas);
   } catch (err) {
     console.error(err);
-    ui.fatal('Das Stadion lässt sich nicht zeichnen: Dieser Browser stellt kein WebGL bereit. Aktiviere die Hardwarebeschleunigung in den Einstellungen oder nimm einen aktuellen Firefox, Chrome, Edge oder Safari.');
+    ui.fatal('Das Spielfeld lässt sich nicht zeichnen: Dieser Browser stellt kein WebGL bereit. Aktiviere die Hardwarebeschleunigung in den Einstellungen oder nimm einen aktuellen Firefox, Chrome, Edge oder Safari.');
     return;
   }
   audio = createAudio();
@@ -466,6 +469,8 @@ function boot() {
     getPlayer: (id) => game?.players[id] ?? null,
     touchContainer: touchLayer,
   });
+  const mineButton = touchLayer.querySelector('.nsz-mine');
+  if (mineButton) { mineButton.textContent = 'Mine'; mineButton.setAttribute('aria-label', 'Mine legen'); }
   input.onJoin(onJoin);
   input.onPause(() => { if (state === 'game') setPaused(!paused); });
 
@@ -482,7 +487,7 @@ function boot() {
   motion.addEventListener?.('change', reduce);
   reduce();
   renderer.resize();
-  renderer.setLobby({ seats: [null, null, null, null], lamps: prefs.lamps });
+  renderer.setLobby({ seats: [null, null, null, null], lives: prefs.lives });
 
   if (prefs.seenIntro) enterLobby();
   else enterIntro();

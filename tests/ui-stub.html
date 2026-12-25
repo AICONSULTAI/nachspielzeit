@@ -2,44 +2,48 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>Nachspielzeit</title>
-<meta name="claude:search" content="Nachspielzeit ist ein Couch-Koop-Panzerspiel für 1 bis 4 Personen an einem Bildschirm: vier Platzwarte holen sich mit ihren Raupen nachts den Stadionrasen von einer Nachtautomatik zurück. 20 Missionen, Bälle prallen von Banden ab, jedes Leben ist eine Flutlichtlampe am eigenen Mast. 3D-Stadion bei Nacht, steuerbar mit Tastatur, Maus, Gamepad, Touch oder Handy.">
+<title>Kettenreaktion</title>
+<meta name="claude:search" content="Kettenreaktion ist ein Panzerspiel für 1 bis 4 Personen gleichzeitig an einem Bildschirm: Arenen von oben, abprallende Granaten, Minen und 20 Einsätze durch Wüste, Hafen, Schnee und Festung gegen die Eiserne Kolonne. Die Leben sind Reservepanzer, ihre Zahl ist einstellbar. Steuerbar mit Tastatur, Maus, Gamepad, Touch oder Handy.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#10233b">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2310233b'/%3E%3Cpath d='M14 19h4v11h-4z' fill='%23f3f6ee'/%3E%3Cpath d='M3 4h26v15H3z' fill='none' stroke='%23f3f6ee' stroke-width='2'/%3E%3Cg fill='%23dff1ff'%3E%3Ccircle cx='9' cy='9' r='2.6'/%3E%3Ccircle cx='16' cy='9' r='2.6'/%3E%3Ccircle cx='23' cy='9' r='2.6'/%3E%3Ccircle cx='9' cy='15' r='2.6'/%3E%3Ccircle cx='16' cy='15' r='2.6'/%3E%3C/g%3E%3Ccircle cx='23' cy='15' r='2.6' fill='%233a4d68'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#282a26">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23282a26'/%3E%3Cpath d='M9 15l2-6h9l2 6z M20 10h11v2.5H21z M3 16h24l2 4H3z' fill='%23ffcf33'/%3E%3Crect x='2' y='20' width='28' height='7' rx='3.5' fill='%23f4f1e6'/%3E%3Cg fill='%23282a26'%3E%3Ccircle cx='7' cy='23.5' r='1.8'/%3E%3Ccircle cx='13' cy='23.5' r='1.8'/%3E%3Ccircle cx='19' cy='23.5' r='1.8'/%3E%3Ccircle cx='25' cy='23.5' r='1.8'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="stylesheet" href="../css/style.css">
-<script type="importmap">{"imports": {"three": "../vendor/three/three.module.min.js", "../js/render.js": "./stubs/render.js"}}</script>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.min.js","../js/render.js":"./stubs/render.js"}}</script>
 </head>
 <body data-state="boot">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-tank" viewBox="0 0 40 22"><path d="M25 6h14v2.6H25zM12 10l2.6-6.4h9.6L27 10zM4.5 10.6h28l4 4.4H3z"/><path fill-rule="evenodd" d="M7 15.4h26a3.3 3.3 0 0 1 0 6.6H7a3.3 3.3 0 0 1 0-6.6zm1 1.8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
+  <symbol id="i-shell" viewBox="0 0 8 18"><path d="M4 0c2.4 2 3.4 4.6 3.4 7.5V13H.6V7.5C.6 4.600 1.6 2 4 0zM.6 14.4h6.8V18H.6z"/></symbol>
+</svg>
 <canvas id="scene" aria-hidden="true"></canvas>
 <div id="touch" hidden></div>
 
 <main id="ui">
-  <h1 class="visually-hidden">Nachspielzeit, Couch-Koop für 1 bis 4 Personen</h1>
+  <h1 class="visually-hidden">Kettenreaktion, Panzerspiel für 1 bis 4 Personen</h1>
 
   <section id="intro" aria-label="Vorgeschichte" hidden>
-    <p class="beat beat-1">Abpfiff war um <span class="stencil">22:47</span> Uhr. Die Tribünen sind leer, auf dem Rasen liegen Becher, Kabel und ein Schuh.</p>
-    <p class="beat beat-2">Um Mitternacht übernimmt <span class="stencil">KURATOR</span>, die neue Nachtautomatik. Sie räumt alles weg, was nicht Rasen ist.</p>
-    <p class="beat beat-3">Auch euch. Vier Platzwarte, vier Raupen, ein Flutlichtmast für jeden. Bis Sonnenaufgang gehört der Platz wieder euch.</p>
+    <p class="beat beat-1">Heute Nacht ist die Eiserne Kolonne durchgebrochen. Neun Panzertypen, und jeder kämpft anders.</p>
+    <p class="beat beat-2">Auf unserer Seite fahren noch vier. Einer davon ist deiner.</p>
+    <p class="beat beat-3">20 Einsätze durch Wüste, Hafen, Schnee und Festung. Hinter der letzten Mauer wartet der Koloss.</p>
     <p class="scrollhint">Runterscrollen</p>
-    <button type="button" id="skip" class="btn btn-solid">Direkt auf den Platz</button>
+    <button type="button" id="skip" class="btn btn-solid">Direkt zum Panzer</button>
   </section>
 
   <section id="lobby" aria-label="Aufstellung" hidden>
     <div class="seats"></div>
     <div class="switchgear">
-      <fieldset class="lamps">
-        <legend>Lampen pro Mast <span class="legend-sub">So viele Leben hat jeder</span></legend>
-        <div class="lamprow" role="radiogroup" aria-label="Lampen pro Mast"></div>
-        <p class="lampsay" aria-live="polite"></p>
+      <fieldset class="lives">
+        <legend>Leben pro Panzer</legend>
+        <div class="liferow" role="radiogroup" aria-label="Leben pro Panzer"></div>
+        <p class="livesay" aria-live="polite"></p>
       </fieldset>
       <div class="startrow">
-        <div class="stepper" role="group" aria-label="Start mit Mission">
-          <button type="button" class="btn step-prev" data-key="prev" aria-label="Frühere Mission">&#8249;</button>
-          <span class="stepper-text"><b class="stencil mission-label">90+1</b><span class="mission-name"></span></span>
-          <button type="button" class="btn step-next" data-key="next" aria-label="Spätere Mission">&#8250;</button>
+        <div class="stepper" role="group" aria-label="Start mit Einsatz">
+          <button type="button" class="btn step-prev" data-key="prev" aria-label="Früherer Einsatz">&#8249;</button>
+          <span class="stepper-text"><b class="stencil mission-label">Einsatz 1</b><span class="mission-name"></span></span>
+          <button type="button" class="btn step-next" data-key="next" aria-label="Späterer Einsatz">&#8250;</button>
         </div>
-        <button type="button" id="kickoff" class="btn btn-solid">Anpfiff</button>
+        <button type="button" id="kickoff" class="btn btn-solid">Losfahren</button>
       </div>
       <p class="why" aria-live="polite"></p>
       <div class="toggles">
@@ -66,7 +70,7 @@
 
   <section id="cleared" aria-live="polite" hidden>
     <h2 class="stencil cleared-title"></h2>
-    <p class="score-caption">Abschüsse in dieser Mission</p>
+    <p class="score-caption">Abschüsse in diesem Einsatz</p>
     <ul class="scorelist"></ul>
     <p class="spare"></p>
   </section>
@@ -75,7 +79,7 @@
     <div class="board">
       <h2 class="stencil" id="end-title"></h2>
       <p class="end-sub"></p>
-      <table class="results"><thead><tr><th scope="col">Raupe</th><th scope="col">Abschüsse</th><th scope="col">Lampen verloren</th></tr></thead><tbody></tbody></table>
+      <table class="results"><thead><tr><th scope="col">Panzer</th><th scope="col">Abschüsse</th><th scope="col">Verloren</th></tr></thead><tbody></tbody></table>
       <div class="actions">
         <button type="button" class="btn btn-solid" id="again"></button>
         <button type="button" class="btn" id="end-lobby">Zur Aufstellung</button>
@@ -88,14 +92,14 @@
       <h2 class="stencil" id="pause-title">Pause</h2>
       <div class="actions">
         <button type="button" class="btn btn-solid" id="resume">Weiterspielen</button>
-        <button type="button" class="btn" id="restart">Mission neu starten</button>
+        <button type="button" class="btn" id="restart">Einsatz neu starten</button>
         <button type="button" class="btn" id="pause-lobby">Zur Aufstellung</button>
       </div>
       <div class="actions">
         <button type="button" class="btn" id="p-sfx" aria-pressed="true"></button>
         <button type="button" class="btn" id="p-music" aria-pressed="true"></button>
       </div>
-      <table class="keys"><thead><tr><th scope="col">Platz</th><th scope="col">Fahren</th><th scope="col">Zielen</th><th scope="col">Schießen</th><th scope="col">Rauchtopf</th></tr></thead><tbody></tbody></table>
+      <table class="keys"><thead><tr><th scope="col">Platz</th><th scope="col">Fahren</th><th scope="col">Zielen</th><th scope="col">Schießen</th><th scope="col">Mine</th></tr></thead><tbody></tbody></table>
     </div>
   </section>
 
@@ -120,7 +124,7 @@
   <p id="fatal" role="alert" hidden></p>
 </main>
 
-<noscript><p class="noscript">Nachspielzeit braucht JavaScript.</p></noscript>
+<noscript><p class="noscript">Kettenreaktion braucht JavaScript.</p></noscript>
 <script type="module" src="../js/main.js"></script>
 </body>
 </html>

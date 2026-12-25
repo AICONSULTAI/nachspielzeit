@@ -167,6 +167,6 @@ export function drawQR(canvas, text, scale = 8) {
   const g = canvas.getContext('2d');
   g.fillStyle = '#fff';
   g.fillRect(0, 0, canvas.width, canvas.height);
-  g.fillStyle = '#10233b';
+  g.fillStyle = '#282a26';
   m.forEach((row, r) => row.forEach((v, c) => { if (v) g.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale); }));
 }
