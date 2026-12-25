@@ -69,7 +69,7 @@ export function createTankKit(scene) {
     let ring = null;
     if (player !== undefined) {
       const flat = (a, b) => new THREE.RingGeometry(a, b, 48).rotateX(-PI / 2);
-      ring = merge([part(flat(0.60, 0.69), color), part(flat(0.69, 0.735), '#fffaf0'), part(flat(0.565, 0.60), '#fffaf0')]);
+      ring = merge([part(flat(0.62, 0.67), color), part(flat(0.67, 0.695), '#fffaf0'), part(flat(0.595, 0.62), '#fffaf0')]);
     }
     const g = { body: merge(body), turret, barrel, ring };
     geoCache.set(key, g);

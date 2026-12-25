@@ -1,11 +1,11 @@
 // Kettenreaktion – 3D-Darstellung (Three.js r170). Öffentliche API siehe notizen/SPEC.md.
 import * as THREE from 'three';
-import { createBoard, backdrop } from './render/board.js';
+import { createBoard } from './render/board.js';
 import { createTiles } from './render/tiles.js';
 import { createTankKit, TANK_SCALE } from './render/tanks.js';
 import { createEffects } from './render/effects.js';
 import { createLights } from './render/lights.js';
-import { fit, gamePoints } from './render/camera.js';
+import { createGameCamera, frame, screenUp } from './render/camera.js';
 import { W, H, toX, toZ, PLAYER_COLORS, TYPE_COLORS, clamp, lerp } from './render/util.js';
 import { createGame } from './sim.js';
 
@@ -32,8 +32,10 @@ export function createRenderer(canvas) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
   const scene = new THREE.Scene();
-  const sky = backdrop(); scene.background = sky;
-  const camera = new THREE.PerspectiveCamera(24, 16 / 9, 0.5, 600);
+  scene.background = new THREE.Color('#bd8f5d');
+  // Spiel orthografisch, Aufstellung mit etwas Perspektive
+  const gameCam = createGameCamera(), lobbyCam = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 600);
+  let camera = lobbyCam, peak = 0;
 
   const lights = createLights(scene, renderer);
   const board = createBoard(scene);
@@ -41,7 +43,7 @@ export function createRenderer(canvas) {
   const kit = createTankKit(scene);
   const effects = createEffects(scene);
 
-  const insets = { top: 8, bottom: 8 };                              // Pixel, die Leiste und Knöpfe brauchen
+  const insets = { top: 8, bottom: 8, left: 0, right: 0 };                              // Pixel, die Leiste und Knöpfe brauchen
   let mode = 'lobby', lobby = { seats: [null, null, null, null] };
   let time = 0, width = 1280, height = 720, reduced = false, quality = 'auto', level = 0, disposed = false;
   let frameAcc = 0, frameN = 0, shake = 0, lastGame = null, vanished = new Set();
@@ -62,15 +64,10 @@ export function createRenderer(canvas) {
 
   const v3 = new THREE.Vector3();
   function placeCamera() {
+    if (mode === 'game') { camera = gameCam; frame(gameCam, width, height, insets, peak); return; }
+    camera = lobbyCam;
     const aspect = width / height;
-    // Hintergrund bildfüllend ohne Verzerren
-    sky.repeat.set(Math.min(1, aspect), Math.min(1, 1 / aspect)); sky.offset.set((1 - sky.repeat.x) / 2, (1 - sky.repeat.y) / 2);
     camera.clearViewOffset();
-    if (mode === 'game') {
-      // hochkant sitzt das Brett etwas über der Mitte, unten bleibt Platz für die Daumen
-      fit(camera, 61 * DEG, 0, 24, aspect, gamePoints, { x: 0.99, top: 1 - 2 * insets.top / height, bottom: aspect < 0.8 ? -0.6 : 2 * insets.bottom / height - 1 });
-      return;
-    }
     // Aufstellung: flacher, langsam schwenkend; die Panzerreihe liegt knapp über der Bildmitte
     const yaw = reduced ? 0 : Math.sin(time * 0.11) * 5 * DEG, pitch = 36 * DEG, fov = 30;
     const th = Math.tan(fov * DEG / 2);
@@ -120,7 +117,7 @@ export function createRenderer(canvas) {
       o.v.root.scale.setScalar(TANK_SCALE);
       drive(o, p, dt);
       const t = pointers[i];
-      if (t && aiming) aims.push({ seat: i, x: toX(p.x), z: toZ(p.y), tx: toX(t.x), tz: toZ(t.y) });
+      if (t && aiming) aims.push({ seat: i, strong: t.strong, x: toX(p.x), z: toZ(p.y), tx: toX(t.x), tz: toZ(t.y) });
     }
     const seen = new Set();
     for (const e of game.enemies) {
@@ -215,8 +212,15 @@ export function createRenderer(canvas) {
     board.clearTracks();
     for (const id of [...enemies.keys()]) dropEnemy(id);
     for (const o of players) if (o) { o.x = null; o.trail = 0; }
-    tiles.load(game.tiles, game.missionIndex + 1);
+    tiles.load(game.tiles, game.missionIndex + 1, game.high);
     board.paint(game.tiles);
+    // hohe Stapel hinten dürfen nicht oben aus dem freien Bereich ragen
+    peak = 0;
+    for (let k = 0; k < W * H; k++) {
+      const n = tiles.halves(game.tiles, game.high, k);
+      if (n) peak = Math.max(peak, screenUp(Math.floor(k / W) - H / 2, n / 2));
+    }
+    if (mode === 'game') placeCamera();
   }
 
   // Kork weg? Dann nur diesen abbauen, sonst alles neu.
@@ -226,7 +230,7 @@ export function createRenderer(canvas) {
     for (let k = 0; k < game.tiles.length; k++) {
       const was = loaded.snapshot[k], is = game.tiles[k];
       if (was === is) continue;
-      if (was !== 2 || is !== 0) { tiles.load(game.tiles, game.missionIndex + 1); loaded.snapshot.set(game.tiles); changed = true; break; }
+      if (was !== 2 || is !== 0) { tiles.load(game.tiles, game.missionIndex + 1, game.high); loaded.snapshot.set(game.tiles); changed = true; break; }
       tiles.breakCork(k % W, Math.floor(k / W));
       loaded.snapshot[k] = 0; changed = true;
     }
@@ -236,7 +240,7 @@ export function createRenderer(canvas) {
   function showLobbyBoard() {
     loaded.mission = -1; loaded.ref = null; lastGame = null;
     const t = lobbyTiles();
-    effects.clear(false); board.clearTracks(); tiles.load(t, 1); board.paint(t);
+    effects.clear(false); board.clearTracks(); tiles.load(t, 1, new Uint8Array(W * H).fill(2)); board.paint(t);
     for (const o of players) if (o) { o.x = null; o.z = undefined; }
   }
 
@@ -302,11 +306,12 @@ export function createRenderer(canvas) {
       if (!ray.ray.intersectPlane(plane, hit)) return { x: W / 2, y: H / 2 };
       return { x: hit.x + W / 2, y: hit.z + H / 2 };
     },
-    setInsets(top, bottom) {
-      if (insets.top === top && insets.bottom === bottom) return;
-      insets.top = top; insets.bottom = bottom; placeCamera();
+    // freier Bereich in Pixeln, in den das Feld eingepasst wird
+    setInsets(top, bottom, left = 0, right = 0) {
+      if (insets.top === top && insets.bottom === bottom && insets.left === left && insets.right === right) return;
+      Object.assign(insets, { top, bottom, left, right }); placeCamera();
     },
-    setPointer(seat, p) { pointers[seat] = p ? { x: p.x, y: p.y } : null; },
+    setPointer(seat, p) { pointers[seat] = p ? { x: p.x, y: p.y, strong: !!p.strong } : null; },
     setReducedMotion(b) { reduced = !!b; },
     setQuality(q) { quality = q; level = 0; frameAcc = frameN = 0; applyQuality(); placeCamera(); },
     // Messwerte zum Prüfen
@@ -314,7 +319,7 @@ export function createRenderer(canvas) {
     dispose() {
       disposed = true;
       scene.traverse(o => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.alphaMap?.dispose(); m.dispose(); } });
-      sky.dispose(); effects.dispose(); lights.dispose(); renderer.dispose();
+      effects.dispose(); lights.dispose(); renderer.dispose();
     },
   };
 }

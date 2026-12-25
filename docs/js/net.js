@@ -4,7 +4,7 @@
 import { normalizeCode } from './remote.js';
 import { DEVICES } from './input.js';
 import { W, H } from './sim.js';
-import { MISSIONS } from './levels.js';
+import { MISSIONS, heightsOf } from './levels.js';
 import { ENEMY_TYPES } from './types.js';
 
 export const SNAP_MS = 40;          // etwa 25 Stände pro Sekunde
@@ -113,7 +113,7 @@ export function encodeMission(game, meta = {}) {
 }
 export function decodeMission(msg) {
   if (!isObj(msg) || msg.t !== 'mission' || typeof msg.tiles !== 'string') return null;
-  if (msg.tiles.length !== W * H || !/^[0-4]+$/.test(msg.tiles) || !isNum(msg.tv)) return null;
+  if (msg.tiles.length !== W * H || !/^[0-3]+$/.test(msg.tiles) || !isNum(msg.tv)) return null;
   const snap = decodeSnapshot(msg.s);
   if (!snap) return null;
   return { snap, tilesVersion: msg.tv, tiles: Uint8Array.from(msg.tiles, Number), lives: unpackLives(msg.lives), ff: msg.ff === true, retry: msg.re === true };
@@ -124,7 +124,7 @@ export function createReplica(mission, missions) {
   const game = {
     gen: mission.snap.g, time: 0, missionIndex: mission.snap.m, retry: mission.retry, phase: 'briefing', phaseT: 0, lives: mission.lives, tally: {},
     settings: { lives: mission.lives, friendlyFire: mission.ff },
-    tiles: Uint8Array.from(mission.tiles), tilesVersion: mission.tilesVersion,
+    tiles: Uint8Array.from(mission.tiles), high: heightsOf(missions?.[mission.snap.m]), tilesVersion: mission.tilesVersion,
     players: [null, null, null, null], enemies: [], shells: [], mines: [], missions,
   };
   applySnapshot(game, mission.snap);

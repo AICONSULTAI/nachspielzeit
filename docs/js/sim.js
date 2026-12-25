@@ -1,5 +1,5 @@
 // Kettenreaktion: reine Spiellogik (kein DOM, deterministisch über den Seed). Regeln: notizen/SPEC.md
-import { MISSIONS } from './levels.js';
+import { MISSIONS, heightsOf } from './levels.js';
 import { ENEMY, TYPE_OF, SHELL_SPEED, ROCKET_SPEED, PLAYER_SPEED } from './types.js';
 import { enemyThink, autoTarget } from './ai.js';
 
@@ -124,13 +124,13 @@ export function createGame({ seats, lives = 3, friendlyFire = true, startMission
   const game = {
     time: 0, missionIndex: first, last: last ?? missions.length - 1, retry: false, phase: 'briefing', phaseT: 0,
     settings: { lives, friendlyFire: !!friendlyFire }, lives, tally: {},
-    tiles: new Uint8Array(W * H), tilesVersion: 0,
+    tiles: new Uint8Array(W * H), high: new Uint8Array(W * H), tilesVersion: 0,
     players: [0, 1, 2, 3].map((i) => (seats[i] ? {
       id: i, bot: !!seats[i].bot, x: 0, y: 0, dir: 0, aim: 0, vx: 0, vy: 0, rev: false, speed: 0, stun: 0, alive: true,
       minesLeft: MAX_MINES, kills: 0, deaths: 0, cooldown: 0, fireHeld: false, mineHeld: false,
     } : null)),
     enemies: [], shells: [], mines: [], events: [],
-    missions, rngState: seed | 0, nextId: 1, playerCount: seats.filter(Boolean).length, api: null, lost: null, save: null,
+    missions, rngState: seed | 0, nextId: 1, api: null, lost: null, save: null,
   };
   game.api = {
     rng: () => rand(game),
@@ -149,7 +149,7 @@ export function startMission(game, index, lost = null) {
   game.missionIndex = index; game.retry = !!lost; game.phase = 'briefing'; game.phaseT = 0; game.lost = lost || new Set();
   if (!lost) game.save = { lives: game.lives, tally: { ...game.tally }, players: game.players.map((p) => p && [p.kills, p.deaths]) };
   game.enemies.length = 0; game.shells.length = 0; game.mines.length = 0;
-  game.tiles.fill(0); game.tilesVersion++;
+  game.tiles.fill(0); game.tilesVersion++; game.high = heightsOf(m);
   const starts = [[1.5, 3.5], [1.5, 13.5], [1.5, 6.5], [1.5, 10.5]];
   let spot = 0;
   for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
@@ -157,15 +157,11 @@ export function startMission(game, index, lost = null) {
     if (ch === '#') game.tiles[i] = 1;
     else if (ch === 'x') game.tiles[i] = 2;
     else if (ch === 'o') game.tiles[i] = 3;
-    else if (ch === 'H') game.tiles[i] = 4;
     else if (ch >= '1' && ch <= '4') starts[+ch - 1] = [c + 0.5, r + 0.5];
     else {
-      const type = TYPE_OF[ch.toUpperCase()];
-      if (!type) continue;
+      if (!TYPE_OF[ch]) continue;
       const n = spot++;
-      // kleingeschrieben: Verstärkung ab 3 Spielern
-      if ((ch !== ch.toUpperCase() && game.playerCount < 3) || game.lost.has(n)) continue;
-      spawnEnemy(game, type, c + 0.5, r + 0.5, n);
+      if (!game.lost.has(n)) spawnEnemy(game, TYPE_OF[ch], c + 0.5, r + 0.5, n);
     }
   }
   for (const p of game.players) {

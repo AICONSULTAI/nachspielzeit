@@ -21,7 +21,7 @@ export const ENEMIES = {
 
 export const missionName = (i) => `Einsatz ${i + 1}`;
 // Medaillen nach zerstörten Panzern, höchste zuerst
-const MEDALS = [[160, 'platin', 'Platin'], [84, 'gold', 'Gold'], [40, 'silber', 'Silber'], [20, 'bronze', 'Bronze']];
+const MEDALS = [[125, 'platin', 'Platin'], [84, 'gold', 'Gold'], [32, 'silber', 'Silber'], [11, 'bronze', 'Bronze']];
 
 // kleine Zeichen aus den <symbol> in index.html
 const icon = (id, color) => {
@@ -323,7 +323,7 @@ export function createUI(on) {
   function setMedal(total) {
     const box = $('.medal'), m = medalFor(total);
     box.dataset.tier = m ? m[1] : 'keine';
-    setText($('.medal-name'), m ? `${m[2]}medaille` : 'Bronze gibt es ab 20');
+    setText($('.medal-name'), m ? `${m[2]}medaille` : 'Bronze gibt es ab 11');
   }
 
   function end(data) {

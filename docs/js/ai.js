@@ -327,8 +327,9 @@ export function botInput(game, playerId, dt) {
 
   if (s.mineT <= 0 && p.minesLeft > 0) {
     s.mineT = 0.4;
-    const mates = game.players.some((q) => q && q !== p && q.alive && Math.hypot(q.x - p.x, q.y - p.y) < MINE_R + 1.5);
     const blocked = !pathDir(game, p.x, p.y, target.x, target.y).ok && corkNear(game, p.x, p.y, 1.5);
+    // eingesperrt am Kork: sprengen, auch wenn Freunde in der Nähe sind, die haben zehn Sekunden Zeit
+    const mates = !blocked && game.players.some((q) => q && q !== p && q.alive && Math.hypot(q.x - p.x, q.y - p.y) < MINE_R + 1.5);
     if (!mates && (blocked || Math.hypot(target.x - p.x, target.y - p.y) < 2.6)) { out.mine = true; s.mineT = 6; s.turnT = 0; }
   }
   return out;

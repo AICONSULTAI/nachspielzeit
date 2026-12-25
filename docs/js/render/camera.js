@@ -1,33 +1,25 @@
-// Kamera: alle Punkte exakt in einen Bildausschnitt einpassen.
+// Spielkamera: orthografisch, Blick von vorn, 43 Grad über der Tischebene.
 import * as THREE from 'three';
 import { W, H } from './util.js';
-import { RIM } from './board.js';
 
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const EX = W / 2 + RIM, EZ = H / 2 + RIM;
-export const gamePoints = [];
-for (const x of [-EX, EX]) for (const z of [-EZ, EZ]) gamePoints.push(V(x, 0.35, z), V(x, -0.5, z));
-for (const x of [-W / 2, W / 2]) gamePoints.push(V(x, 1.7, -H / 2));
+export const ELEVATION = 43 * Math.PI / 180;
+const SIN = Math.sin(ELEVATION), COS = Math.cos(ELEVATION);
+const EDGE = 0.55;                                  // sichtbarer Streifen Rahmen rund ums Feld
 
-const f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3(), c = new THREE.Vector3(), t = new THREE.Vector3(), Y = V(0, 1, 0);
+export function createGameCamera() { return new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 200); }
 
-// pitch/yaw in rad; box = {x, top, bottom} in NDC
-export function fit(camera, pitch, yaw, fov, aspect, pts, box) {
-  f.set(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-  r.crossVectors(f, Y).normalize(); u.crossVectors(r, f);
-  const th = Math.tan(fov * Math.PI / 360), tx = th * aspect * box.x, ty1 = th * box.top, ty0 = th * -box.bottom;
-  let a = Infinity, b = -Infinity, e = Infinity, g = -Infinity;
-  for (const p of pts) {
-    const x = p.dot(r), y = p.dot(u), z = p.dot(f);
-    a = Math.min(a, x + tx * z); b = Math.max(b, x - tx * z);
-    e = Math.min(e, y + ty0 * z); g = Math.max(g, y - ty1 * z);
-  }
-  const d = Math.min((a - b) / (2 * tx), (e - g) / (ty0 + ty1));
-  const cx = ((b + tx * d) + (a - tx * d)) / 2;
-  const cy = ((g + ty1 * d) + (e - ty0 * d)) / 2;
-  c.set(0, 0, 0).addScaledVector(r, cx).addScaledVector(u, cy).addScaledVector(f, d);
-  camera.position.copy(c); camera.fov = fov; camera.aspect = aspect;
-  camera.lookAt(t.copy(c).add(f));
+// peak: höchste Stelle des Felds auf dem Schirm (hohe Klötze in den hinteren Reihen)
+export function frame(camera, width, height, insets, peak = 0) {
+  const x = W / 2 + EDGE;
+  const top = Math.max(SIN * (H / 2 + 0.45) + COS * 1, peak), bottom = -SIN * (H / 2 + EDGE);
+  const freeW = Math.max(40, width - insets.left - insets.right), freeH = Math.max(40, height - insets.top - insets.bottom);
+  const s = Math.min(freeW / (2 * x), freeH / (top - bottom));            // Pixel je Kachel
+  const left = -(insets.left + freeW / 2) / s;
+  const upper = (top + bottom) / 2 + (insets.top + freeH / 2) / s;
+  camera.left = left; camera.right = left + width / s; camera.top = upper; camera.bottom = upper - height / s;
+  camera.position.set(0, SIN * 80, COS * 80);
+  camera.lookAt(0, 0, 0);
   camera.updateProjectionMatrix(); camera.updateMatrixWorld();
-  return camera;
 }
+// Schirmhöhe eines Punkts (z, y) in Kacheln
+export const screenUp = (z, y) => -SIN * z + COS * y;

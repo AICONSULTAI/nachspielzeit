@@ -36,7 +36,7 @@ export function createLights(scene, renderer) {
   const cam = key.shadow.camera;
   const view = new THREE.Matrix4().lookAt(key.position, key.target.position, new THREE.Vector3(0, 1, 0)).invert();
   const v = new THREE.Vector3(), box = new THREE.Box3();
-  for (const x of [-1, 1]) for (const y of [0, 1.9]) for (const z of [-1, 1]) box.expandByPoint(v.set(x * (W / 2 + 0.8), y, z * (H / 2 + 0.8)).applyMatrix4(view));
+  for (const x of [-1, 1]) for (const y of [0, 4.6]) for (const z of [-1, 1]) box.expandByPoint(v.set(x * (W / 2 + 1.6), y, z * (H / 2 + 1.6)).applyMatrix4(view));
   const dist = key.position.length();
   Object.assign(cam, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: Math.max(1, dist + box.min.z - 2), far: dist + box.max.z + 3 });
   cam.updateProjectionMatrix();

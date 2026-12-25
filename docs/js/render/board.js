@@ -1,28 +1,23 @@
-// Das Spielbrett: Ahorndielen mit Bohrlöchern, Nussbaumrahmen mit Messingschrauben, Kettenspuren.
+// Das Spielbrett: Ahornparkett mit Bohrlöchern auf einem Holztisch, Rahmen aus Bauklötzen, Kettenspuren.
 import * as THREE from 'three';
-import { W, H, toX, toZ, rng, canvas, canvasTex, grain, part, merge } from './util.js';
+import { W, H, rng, canvas, canvasTex, grain, rbox } from './util.js';
 
 const PX = 96;                       // Bildpunkte je Kachel im Boden
 const TPX = 48;                      // … in der Spurenebene
-export const RIM = 0.62, RIM_H = 0.34;
 
-function planks() {
-  const c = canvas(W * PX, H * PX), x = c.getContext('2d'), r = rng(11);
-  const tones = ['#ebd2a4', '#e6cb9b', '#eed7ab', '#e4c795', '#e9cfa0'];
-  const ph = c.height / 14;
-  for (let row = 0; row < 14; row++) {
-    let px = -r() * PX * 5;
-    while (px < c.width) {
-      const len = PX * (4.5 + r() * 5), y = row * ph;
-      x.fillStyle = tones[(r() * tones.length) | 0]; x.fillRect(px, y, len, ph + 1);
-      grain(x, r, px, y, len, ph, { dark: '150,98,44', light: '255,244,214', lines: 26, knot: 0.14 });
-      // Stoßfuge: dunkle Linie und helle Kante
-      x.fillStyle = 'rgba(120,76,32,.42)'; x.fillRect(px, y, 2.5, ph);
-      x.fillStyle = 'rgba(255,246,220,.55)'; x.fillRect(px + 2.5, y, 1.5, ph);
-      px += len;
+// Parkett im Würfelmuster: je Feld vier Stäbe, abwechselnd längs und quer
+function parquet(w, h, cell, tones, seed, line) {
+  const c = canvas(w, h), x = c.getContext('2d'), r = rng(seed);
+  for (let row = 0; row * cell < h; row++) for (let col = 0; col * cell < w; col++) {
+    const turn = (row + col) % 2, b = cell / 4;
+    x.save(); x.translate(col * cell + cell / 2, row * cell + cell / 2); x.rotate(turn * Math.PI / 2); x.translate(-cell / 2, -cell / 2);
+    for (let k = 0; k < 4; k++) {
+      x.fillStyle = tones[(r() * tones.length) | 0]; x.fillRect(0, k * b, cell, b + 0.5);
+      grain(x, r, 0, k * b, cell, b, { dark: '164,120,66', light: '255,246,218', lines: 6, knot: 0.03 });
+      x.fillStyle = line; x.fillRect(0, k * b, cell, 1.5);
     }
-    x.fillStyle = 'rgba(120,76,32,.38)'; x.fillRect(0, row * ph, c.width, 2.5);
-    x.fillStyle = 'rgba(255,246,220,.55)'; x.fillRect(0, row * ph + 2.5, c.width, 1.5);
+    x.fillStyle = line; x.fillRect(0, 0, 1.5, cell);
+    x.restore();
   }
   return c;
 }
@@ -44,31 +39,95 @@ function drillHole(x, cx, cy, rad) {
   x.strokeStyle = 'rgba(90,54,22,.7)'; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, rad, 0, 7); x.stroke();
 }
 
-function walnut() {
-  const c = canvas(1024, 256), x = c.getContext('2d'), r = rng(23);
-  x.fillStyle = '#8a5a34'; x.fillRect(0, 0, 1024, 256);
-  for (let i = 0; i < 4; i++) grain(x, r, 0, i * 64, 1024, 64, { dark: '54,28,10', light: '196,140,86', lines: 18, knot: 0.3 });
-  return canvasTex(c, { repeat: true });
+// ruhige Maserung in fast Weiß, die Holzart kommt aus der Instanzfarbe
+function paleGrain() {
+  const c = canvas(256, 256), x = c.getContext('2d'), r = rng(23);
+  x.fillStyle = '#f2ece2'; x.fillRect(0, 0, 256, 256);
+  grain(x, r, 0, 0, 256, 256, { dark: '110,80,50', light: '255,255,255', lines: 30, knot: 0.6 });
+  return canvasTex(c);
 }
 
-// Rahmenleiste mit Gehrung: Trapez in der Ebene, nach oben extrudiert
-function moulding(len, width) {
-  const s = new THREE.Shape();
-  s.moveTo(-len / 2, 0); s.lineTo(len / 2, 0); s.lineTo(len / 2 + width, width); s.lineTo(-len / 2 - width, width); s.closePath();
-  const b = 0.05;
-  const g = new THREE.ExtrudeGeometry(s, { depth: RIM_H + 0.5 - b * 2, bevelEnabled: true, bevelSize: b * 0.8, bevelThickness: b, bevelOffset: -b * 0.8, bevelSegments: 2 });
-  g.rotateX(-Math.PI / 2).translate(0, -0.5 + b, 0);             // Trapez zeigt nach -Z (nach außen)
-  const P = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < P.count; i++) uv.setXY(i, P.getX(i) / 9, (P.getZ(i) + P.getY(i) * 0.6) / 2.2);
-  g.clearGroups();
+// Dreiecks- und Halbrundklotz, Grundfläche 1 x 1, Höhe 1, stehen auf y = 0
+function prism(shape) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: 0.94, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelOffset: -0.03, bevelSegments: 1, curveSegments: 10 });
+  g.translate(0, 0, -0.47); g.clearGroups();
   return g;
+}
+function shapes() {
+  const tri = new THREE.Shape(); tri.moveTo(-0.5, 0); tri.lineTo(0.5, 0); tri.lineTo(0, 1); tri.closePath();
+  const arc = new THREE.Shape(); arc.moveTo(-0.5, 0); arc.lineTo(0.5, 0); arc.absarc(0, 0, 0.5, 0, Math.PI, false); arc.closePath();
+  const box = rbox(1, 1, 1, 0.05, 1); box.clearGroups(); box.translate(0, 0.5, 0);
+  return { box, tri: prism(tri), arc: prism(arc) };
+}
+
+const TONES = ['#f0d296', '#d7a362', '#98663c', '#bd6c48'];          // hell, mittel, dunkel, rötlich
+
+// Eigene Anordnung aus gewürfelten Längen; vorne flach und mit Abstand, damit Zeile 16 frei bleibt
+function frameBlocks() {
+  const r = rng(71), out = [];
+  let last = -1;
+  const tone = () => { let t; do t = (r() * 4) | 0; while (t === last); return last = t; };
+  const put = (shape, x, z, sx, sy, sz, ry = 0) => out.push({ shape, x, z, sx, sy, sz, ry, tone: tone() });
+  const run = (from, to, place) => {
+    for (let a = from; a < to - 0.01;) {
+      let len = 0.9 + r() * 2.1;
+      if (to - a - len < 0.9) len = to - a;
+      place(a + len / 2, len - 0.05);
+      a += len;
+    }
+  };
+  const big = (i, x, z, side) => {
+    if (i % 5 === 2) put('tri', x, z, 1.7, 0.95, 0.85, side);
+    else if (i % 5 === 4) put('arc', x, z, 1.7, 1.5, 0.85, side);
+    else return false;
+    return true;
+  };
+  let n = 0;
+  run(-W / 2 - 1, W / 2 + 1, (x, len) => { const z = -H / 2 - 0.52; if (len < 1.5 || !big(n++, x, z, 0)) put('box', x, z, len, 0.55 + r() * 0.45, 0.9); });
+  for (const s of [-1, 1]) run(-H / 2, H / 2, (z, len) => { const x = s * (W / 2 + 0.52); if (len < 1.5 || !big(n++, x, z, Math.PI / 2)) put('box', x, z, 0.9, 0.45 + r() * 0.45, len); });
+  run(-W / 2 - 1, W / 2 + 1, (x, len) => put('box', x, H / 2 + 0.68, len, 0.16 + r() * 0.07, 0.78));
+  // weiter draußen liegen lose Klötze auf dem Tisch, damit nirgends leere Fläche bleibt
+  for (let gx = -30; gx <= 30; gx += 3.4) for (let gz = -30; gz <= 30; gz += 3.4) {
+    const x = gx + (r() - 0.5) * 2, z = gz + (r() - 0.5) * 2;
+    if ((Math.abs(x) < W / 2 + 2.6 && Math.abs(z) < H / 2 + 3) || r() < 0.55) continue;
+    const k = r(), shape = k < 0.7 ? 'box' : k < 0.85 ? 'tri' : 'arc';
+    put(shape, x, z, 1 + r() * 1.4, shape === 'box' ? 0.5 + r() * 0.6 : 0.9, 0.85, r() * 3.14);
+  }
+  return out;
+}
+
+function buildFrame(group) {
+  const geos = shapes(), list = frameBlocks(), tmp = new THREE.Object3D(), col = new THREE.Color();
+  const mat = new THREE.MeshStandardMaterial({ map: paleGrain(), roughness: 0.55, envMapIntensity: 0.4 });
+  for (const key of Object.keys(geos)) {
+    const mine = list.filter(b => b.shape === key);
+    const m = new THREE.InstancedMesh(geos[key], mat, mine.length);
+    mine.forEach((b, i) => {
+      // Halbrund ist nur halb so hoch wie seine Skala
+      tmp.position.set(b.x, 0, b.z); tmp.rotation.set(0, b.ry, 0);
+      const turned = key !== 'box' && b.ry === Math.PI / 2;
+      tmp.scale.set(b.sx, b.sy, turned ? 0.9 : b.sz); tmp.updateMatrix();
+      m.setMatrixAt(i, tmp.matrix); m.setColorAt(i, col.set(TONES[b.tone]));
+    });
+    m.castShadow = m.receiveShadow = true; m.frustumCulled = false; group.add(m);
+  }
+  // weicher Kontaktschatten unter jedem Klotz
+  const soft = canvas(128, 128), x = soft.getContext('2d');
+  x.shadowColor = '#fff'; x.shadowBlur = 18; x.shadowOffsetX = 200; x.fillStyle = '#fff'; x.fillRect(22 - 200, 22, 84, 84);
+  const shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.5).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#3f2408', alphaMap: canvasTex(soft, { srgb: false }), transparent: true, opacity: 0.45, depthWrite: false }), list.length);
+  list.forEach((b, i) => {
+    tmp.position.set(b.x + 0.08, -0.008, b.z + 0.05); tmp.rotation.set(0, b.ry, 0);
+    tmp.scale.set(b.sx, 1, b.shape === 'box' ? b.sz : 0.9); tmp.updateMatrix(); shade.setMatrixAt(i, tmp.matrix);
+  });
+  shade.frustumCulled = false; group.add(shade);
 }
 
 export function createBoard(scene) {
   const group = new THREE.Group(); scene.add(group);
 
   // ---------- Boden ----------
-  const base = planks(), floorCanvas = canvas(base.width, base.height), fx = floorCanvas.getContext('2d');
+  const base = parquet(W * PX, H * PX, PX * 2, ['#eedab0', '#ebd5a9', '#f0ddb5', '#e9d2a5'], 11, 'rgba(140,92,42,.2)'), floorCanvas = canvas(base.width, base.height), fx = floorCanvas.getContext('2d');
   const floorTex = canvasTex(floorCanvas);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, H).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.62, envMapIntensity: 0.35 }));
   floor.receiveShadow = true; group.add(floor);
@@ -77,11 +136,11 @@ export function createBoard(scene) {
   function paint(tiles) {
     fx.drawImage(base, 0, 0);
     fx.save();
-    fx.shadowColor = 'rgba(92,52,16,.55)'; fx.shadowBlur = PX * 0.3; fx.shadowOffsetX = floorCanvas.width * 2 + PX * 0.05; fx.shadowOffsetY = PX * 0.06;
+    fx.shadowColor = 'rgba(92,52,16,.7)'; fx.shadowBlur = PX * 0.34; fx.shadowOffsetX = floorCanvas.width * 2 + PX * 0.05; fx.shadowOffsetY = PX * 0.06;
     fx.fillStyle = '#000';
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
       const t = tiles[r * W + c];
-      if (t === 1 || t === 2 || t === 4) fx.fillRect(c * PX - floorCanvas.width * 2 + 3, r * PX + 3, PX - 6, PX - 6);
+      if (t === 1 || t === 2 || t === 4) fx.fillRect(c * PX - floorCanvas.width * 2 - 2, r * PX - 2, PX + 4, PX + 4);
     }
     fx.restore();
     // Fuge zwischen Boden und Rahmen
@@ -107,30 +166,12 @@ export function createBoard(scene) {
     tx.restore(); dirty = true;
   }
 
-  // ---------- Rahmen ----------
-  const wood = walnut();
-  const rimMat = new THREE.MeshStandardMaterial({ map: wood, roughness: 0.42, envMapIntensity: 0.7 });
-  for (const [len, x, z, a] of [[W, 0, -H / 2, 0], [W, 0, H / 2, Math.PI], [H, -W / 2, 0, Math.PI / 2], [H, W / 2, 0, -Math.PI / 2]]) {
-    const m = new THREE.Mesh(moulding(len, RIM), rimMat);
-    m.position.set(x, 0, z); m.rotation.y = a; m.castShadow = m.receiveShadow = true; group.add(m);
-  }
-  // Messingschrauben in den Ecken
-  const screwParts = [];
-  const head = new THREE.CylinderGeometry(0.14, 0.17, 0.07, 20), slot = new THREE.BoxGeometry(0.22, 0.012, 0.035);
-  for (const [sx, sz, a] of [[-1, -1, 0.6], [1, -1, -0.3], [-1, 1, 1.2], [1, 1, 0.1]]) {
-    const x = sx * (W / 2 + RIM / 2), z = sz * (H / 2 + RIM / 2);
-    screwParts.push(part(head, '#d8ae52', x, RIM_H + 0.025, z), part(slot, '#6d5120', x, RIM_H + 0.064, z, 0, a, 0));
-  }
-  const screws = new THREE.Mesh(merge(screwParts), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.75, roughness: 0.32 }));
-  group.add(screws);
-
-  // ---------- Tisch darunter: nur ein weicher Brettschatten ----------
-  const sc = canvas(512, 440), s = sc.getContext('2d');
-  const bw = 512 / (W + 2 * RIM + 9);
-  s.shadowColor = 'rgba(120,80,36,.55)'; s.shadowBlur = 30; s.shadowOffsetX = 1000 + 6; s.shadowOffsetY = 10;
-  s.fillStyle = '#000'; s.fillRect((512 - (W + 2 * RIM) * bw) / 2 - 1000, (440 - (H + 2 * RIM) * bw) / 2, (W + 2 * RIM) * bw, (H + 2 * RIM) * bw);
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(512 / bw, 440 / bw).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: canvasTex(sc), transparent: true, depthWrite: false, toneMapped: false }));
-  under.position.y = -0.5; group.add(under);
+  // ---------- Holztisch und Rahmenklötze ----------
+  const wood = canvasTex(parquet(1024, 1024, 256, ['#c49765', '#bd8f5d', '#caa06e'], 5, 'rgba(90,56,24,.3)'), { repeat: true });
+  wood.repeat.set(15, 15);
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.7, envMapIntensity: 0.3 }));
+  table.position.y = -0.015; table.receiveShadow = true; group.add(table);
+  buildFrame(group);
 
   paint(new Uint8Array(W * H));
 
@@ -139,13 +180,4 @@ export function createBoard(scene) {
     clearTracks() { tx.clearRect(0, 0, trackCanvas.width, trackCanvas.height); trackTex.needsUpdate = true; dirty = false; },
     update(dt) { wait -= dt; if (dirty && wait <= 0) { trackTex.needsUpdate = true; dirty = false; wait = 0.08; } },
   };
-}
-
-// ruhiger Verlauf hinter dem Brett (bildschirmfest)
-export function backdrop() {
-  const c = canvas(512, 512), x = c.getContext('2d');
-  const g = x.createRadialGradient(200, 120, 40, 256, 256, 430);
-  g.addColorStop(0, '#f8eedb'); g.addColorStop(0.5, '#f4e8d2'); g.addColorStop(1, '#e0c79c');
-  x.fillStyle = g; x.fillRect(0, 0, 512, 512);
-  return canvasTex(c);
 }

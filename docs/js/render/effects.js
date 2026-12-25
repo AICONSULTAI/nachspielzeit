@@ -93,6 +93,13 @@ export function createEffects(scene) {
     part(fin, '#55504c', -0.13), part(fin, '#55504c', -0.13, 0, 0, PI / 2), part(cyl(0.055, 0.065, 0.06), '#3c3835', -0.18)]);
   const shells = inst(shellGeo, vmat, 64), rockets = inst(rocketGeo, vmat, 40);
   shells.castShadow = rockets.castShadow = true;
+  // Geschosse bleiben auch hinter hohen Klötzen sichtbar
+  const ghostMat = new THREE.MeshBasicMaterial({ color: '#fffaf0', opacity: 0.6, depthFunc: THREE.GreaterDepth, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  const ghosts = [shells, rockets].map(m => {
+    const g = new THREE.InstancedMesh(m.geometry, ghostMat, m.instanceMatrix.count);
+    g.instanceMatrix = m.instanceMatrix; g.count = 0; g.frustumCulled = false; g.renderOrder = 1; scene.add(g);
+    return [g, m];
+  });
   const blob = blobTexture();
   const shade = inst(new THREE.PlaneGeometry(0.42, 0.42).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#3a2008', alphaMap: blob, transparent: true, opacity: 0.55, depthWrite: false }), 80, 3);
   const trailOf = new Map();                       // id -> letzter Rauchpunkt
@@ -129,6 +136,7 @@ export function createEffects(scene) {
     }
     for (const id of trailOf.keys()) if (!seen.has(id)) trailOf.delete(id);
     done(shells); done(rockets); done(shade);
+    for (const [g, m] of ghosts) g.count = m.count;
   }
 
   // ---------- Minen ----------
@@ -257,11 +265,7 @@ export function createEffects(scene) {
   const disc = r => new THREE.CircleGeometry(r, 16).rotateX(-PI / 2);
   const over = o => new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthTest: false, depthWrite: false, ...o });
   const dots = inst(disc(0.085), over(), 200, 7), dotsEdge = inst(disc(0.125), over({ opacity: 0.8 }), 200, 6);
-  const cross = grow => {
-    const ring = new THREE.RingGeometry(0.27 - grow, 0.37 + grow, 32).rotateX(-PI / 2);
-    const arms = [0, 1, 2, 3].map(i => part(new THREE.PlaneGeometry(0.28 + grow * 2, 0.09 + grow * 2).rotateX(-PI / 2).translate(0.43, 0, 0), '#ffffff', 0, 0, 0, 0, i * PI / 2, 0));
-    return merge([part(ring, '#ffffff'), ...arms, part(disc(0.055 + grow), '#ffffff')]);
-  };
+  const cross = grow => merge([0, 1, 2, 3].map(i => part(new THREE.PlaneGeometry(0.34 + grow * 2, 0.11 + grow * 2).rotateX(-PI / 2).translate(0.34, 0, 0), '#ffffff', 0, 0, 0, 0, i * PI / 2, 0)));
   const flat = geo => { geo.deleteAttribute('color'); return geo; };
   const aimC = inst(flat(cross(0)), over(), 4, 7), aimE = inst(flat(cross(0.04)), over({ opacity: 0.85 }), 4, 6);
   let march = 0;
@@ -270,13 +274,13 @@ export function createEffects(scene) {
     march = (march + dt * 0.9) % 0.42;
     dots.count = dotsEdge.count = aimC.count = aimE.count = 0;
     for (const a of list) {
-      const color = PLAYER_COLORS[a.seat], edge = a.seat === 3 || a.seat === 2 ? '#3a2a1c' : '#fffaf0';
+      const color = PLAYER_COLORS[a.seat], k = a.strong ? 1.5 : 1, edge = a.seat === 3 || a.seat === 2 ? '#3a2a1c' : '#fffaf0';
       const dx = a.tx - a.x, dz = a.tz - a.z, len = Math.hypot(dx, dz);
       if (len > 0.9) for (let d = 0.95 + march; d < len - 0.55 && dots.count < 200; d += 0.42) {
         const X = a.x + dx / len * d, Z = a.z + dz / len * d;
-        put(dots, X, 0.05, Z, 0, 1, color); put(dotsEdge, X, 0.045, Z, 0, 1, edge);
+        put(dots, X, 0.05, Z, 0, k, color); put(dotsEdge, X, 0.045, Z, 0, k, edge);
       }
-      put(aimC, a.tx, 0.06, a.tz, 0, 1, color); put(aimE, a.tx, 0.055, a.tz, 0, 1, edge);
+      put(aimC, a.tx, 0.06, a.tz, 0, k, color); put(aimE, a.tx, 0.055, a.tz, 0, k, edge);
     }
     for (const m of [dots, dotsEdge, aimC, aimE]) done(m);
   }
@@ -329,6 +333,7 @@ export function createEffects(scene) {
       for (const w of waves) w.m.visible = false;
       si = 0; scorch.count = 0;
       if (!keepMarks) { marks.count = 0; edges.count = 0; }
+      for (const [g] of ghosts) g.count = 0;
       for (const m of [shells, rockets, shade, rims, caps, dots, dotsEdge, aimC, aimE]) m.count = 0;
     },
   };

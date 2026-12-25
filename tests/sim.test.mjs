@@ -44,7 +44,7 @@ describe('Fahren', () => {
     assert.ok(Math.abs(p.dir) < 0.01);
   });
   test('Klötze und Löcher halten Panzer auf', () => {
-    for (const ch of ['#', 'H', 'x', 'o']) {
+    for (const ch of ['#', 'x', 'o']) {
       const g = calm(play(make({ put: [FAR, [ch, 4, 3]] }))), p = g.players[0];
       run(g, 2, [{ ...idle, mx: 1 }]);
       assert.ok(p.x <= 4 - PLAYER_R + 1e-6, ch);
@@ -73,7 +73,7 @@ describe('Schießen', () => {
     assert.equal(g.shells.length, 0);
   });
   test('Geschosse fliegen über Löcher, nicht durch Holz oder Kork', () => {
-    for (const [ch, through] of [['o', true], ['#', false], ['H', false], ['x', false]]) {
+    for (const [ch, through] of [['o', true], ['#', false], ['x', false]]) {
       const g = calm(play(make({ put: [FAR, [ch, 10, 8]] })));
       const b = shell(g, 8.5, 8.5, SHELL_SPEED, 0);
       run(g, 1);
@@ -195,10 +195,12 @@ describe('Leben und Ablauf', () => {
     restartMission(g);
     assert.equal(g.lives, 3); assert.equal(g.players[0].kills, 0); assert.deepEqual(g.tally, {}); assert.equal(g.retry, false);
   });
-  test('Verstärkung nur ab drei Spielern', () => {
-    const put = [FAR, ['b', 15, 5]];
-    assert.equal(make({ put, seats: [{}, {}] }).enemies.length, 1);
-    assert.equal(make({ put, seats: [{}, {}, { bot: true }] }).enemies.length, 2);
+  test('gleich viele Feinde, egal wie viele mitspielen', () => {
+    for (const seats of [[{}], [{}, {}, {}, { bot: true }]]) assert.equal(make({ put: [FAR, ['B', 15, 5]], seats }).enemies.length, 2);
+  });
+  test('Klotzhöhen gehören zum Einsatz', () => {
+    const g = createGame({ seats: [{}], startMission: 0 });
+    assert.equal(g.high[3 * W + 5], 2); assert.equal(g.high[0], 0);
   });
   test('in der Ansage steht alles, zielen geht', () => {
     const g = make(); const x = g.players[0].x;
