@@ -16,8 +16,9 @@ export const DEADZONE = 0.18;
 export const STICK_RADIUS = 56; // Touch: Weg in CSS-Pixeln für volle Auslenkung
 export const TAP_MS = 230, TAP_PX = 12; // kürzer und ruhiger als das ist ein Tipp, auch links
 const STICK_SIDE = 0.45;         // so breit ist links die Zone für den Fahrdaumen
-const WHEEL_DEAD = 14;           // Zielrad: so weit muss der Daumen vom Anker weg, damit der Turm folgt
-const WHEEL_CATCH = 1.7;         // so weit um das Rad herum greift es noch (Vielfaches des Halbmessers)
+const WHEEL_DEAD = 20;           // Zielrad: so weit muss der Daumen vom Anker weg, damit der Turm folgt
+const WHEEL_START = 16;          // erst nach so viel Weg wird gedreht; alles darunter ist ein Tipp und schießt geradeaus
+const WHEEL_CATCH = 1.35;        // so weit um das Rad herum greift es noch (Vielfaches des Halbmessers)
 const WHEEL_TAP_MS = 400;        // länger ruhig aufgelegt ist kein Tipp mehr
 const SETTLE_MS = 50, SETTLE = 0.2;
 const AIM_KEEP = 20;             // so viele Bilder nach dem Loslassen geht die Richtung noch mit hinaus, falls ein Paket fehlt
@@ -150,10 +151,11 @@ export function viewLabels(kind, i) {
  * touchContainer: Element, in dem Stick und Mine-Knopf entstehen (nur bei Touch).
  * toStage(clientX, clientY) -> {x, y}: Bildschirmpunkt in Pixeln der Bühne (sie kann am hochkant gehaltenen Handy gedreht sein).
  * tilt: Stauchung des schräg gesehenen Felds in der Senkrechten, damit Zielrad und Ziellinie auf dem Schirm gleich laufen.
+ * assist(id, aim): zieht die Richtung des Daumens auf einen Feind, der fast genau in der Linie steht.
  * Touch: links fahren. Rechts neben dem Feld liegt das Zielrad: ziehen dreht den Turm, loslassen schießt, zurück zur Mitte bricht
  * ab, antippen schießt geradeaus. Aufs Feld tippen schießt dorthin, halten und ziehen zielt, loslassen schießt.
  */
-export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled, toStage = (x, y) => ({ x, y }), tilt = 1 } = {}) {
+export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled, toStage = (x, y) => ({ x, y }), tilt = 1, assist = (id, aim) => aim } = {}) {
   const down = new Set();                          // gehaltene KeyboardEvent.code
   const hits = new Set();                          // seit dem letzten Lesen gedrückt, auch wenn schon wieder losgelassen
   const mouse = { left: false, right: false, known: false, x: 0, y: 0, hit: false, hitRight: false };
@@ -344,7 +346,12 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   }
   /** Daumen auf dem Rad: weit genug vom Anker weg dreht er den Turm, zurück am Anker heißt „doch nicht schießen". */
   function turnWheel(x, y, t) {
-    const dx = x - wheel.ax, dy = y - wheel.ay;
+    if (!wheel.turned && Math.hypot(x - wheel.sx, y - wheel.sy) < WHEEL_START) return;
+    // kleine Bewegungen gedämpft: das Zittern des Daumens kommt nicht am Turm an, schnelles Drehen sofort
+    const k = wheel.turned ? Math.min(1, Math.max(0.35, Math.hypot(x - wheel.x, y - wheel.y) / 8)) : 1;
+    wheel.x += (x - wheel.x) * k;
+    wheel.y += (y - wheel.y) * k;
+    const dx = wheel.x - wheel.ax, dy = wheel.y - wheel.ay;
     wheel.out = Math.hypot(dx, dy) >= WHEEL_DEAD;
     if (!wheel.out) return;
     wheel.turned = true;
@@ -376,12 +383,11 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     const w = wheelAt(), off = Math.hypot(x - w.x, y - w.y);
     if (off < w.r * WHEEL_CATCH || x > touch.right) {  // Rad, und der ganze Streifen neben dem Feld
       if (wheel.id !== null) return;
-      // am Rand angefasst gilt gleich die Richtung von der Mitte aus, sonst zählt der Weg des Daumens
-      const rim = off > w.r * 0.55 && off < w.r * WHEEL_CATCH;
-      Object.assign(wheel, { id: e.pointerId, ax: rim ? w.x : x, ay: rim ? w.y : y, at: stamp(e), aim: null, turned: false, out: false, log: [] });
+      // auf dem Rad gilt die Richtung von der Mitte aus, daneben der Weg des Daumens. Auflegen allein dreht nie.
+      const on = off < w.r * WHEEL_CATCH;
+      Object.assign(wheel, { id: e.pointerId, ax: on ? w.x : x, ay: on ? w.y : y, sx: x, sy: y, x, y, at: stamp(e), aim: null, turned: false, out: false, log: [] });
       touch.point = null;
       touch.keep = 0;
-      turnWheel(x, y, stamp(e));
       drawTouch();
       return;
     }
@@ -447,7 +453,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       mx = v.x; my = v.y;
     }
     let aim = null;                                  // null: der Turm bleibt, wie er steht
-    if (wheel.id !== null || touch.keep > 0) aim = wheel.aim;
+    if (wheel.id !== null || touch.keep > 0) aim = wheel.aim === null || playerId === null ? wheel.aim : assist(playerId, wheel.aim);
     else if (touch.point && playerId !== null) {
       const p = getPlayer(playerId);
       if (p) aim = angleBetween(p.x, p.y, touch.point.x, touch.point.y);
@@ -572,7 +578,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
           return s ? { ...s } : neutral();
         }
         const inp = remoteInput(i);
-        return inp ? { mx: inp.mx, my: inp.my, aim: inp.aim, autoAim: inp.autoAim, fire: inp.fire, mine: inp.mine } : neutral();
+        return inp ? { mx: inp.mx, my: inp.my, aim: inp.aim === null || remote.pads[i].view ? inp.aim : assist(playerId, inp.aim), autoAim: inp.autoAim, fire: inp.fire, mine: inp.mine } : neutral();
       }
     }
   }

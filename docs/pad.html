@@ -295,6 +295,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
 
   // Zielen: ziehen dreht den Turm, loslassen schießt, zurück zur Mitte bricht ab, antippen schießt geradeaus
   function turn(t) {
+    if (!RZ.turned && Math.hypot(RZ.x - RZ.ax, RZ.y - RZ.ay) < 18) return; // darunter ist es ein Tipp und dreht nicht
     const [x, y] = deadzone((RZ.x - RZ.ax) / STICK_R, (RZ.y - RZ.ay) / STICK_R);
     RZ.out = x !== 0 || y !== 0;
     if (!RZ.out) return;

@@ -1,6 +1,6 @@
 // Zustandsautomat lobby → game → end, feste Schrittweite, Eingaben und Ereignisse.
 import { createGame, restartMission, step, drainEvents } from './sim.js';
-import { botInput, aimEnd } from './ai.js';
+import { botInput, aimEnd, assistAim } from './ai.js';
 import { MISSIONS, FIRST_RUN, enemyTypes } from './levels.js';
 import { ENEMY, ROCKETS, ROCKET_KINDS } from './types.js';
 import { createRenderer } from './render.js';
@@ -250,8 +250,8 @@ function placeBar() {
   const w = stage.clientWidth, h = stage.clientHeight;
   const where = onTop && h <= 560 && w >= h * (touching ? 1.4 : 1.6) ? 'corners' : onTop ? 'top' : 'bottom';
   document.body.dataset.bar = where;
-  if (where === 'corners') renderer.setInsets(5 + safe('t'), 5 + safe('b'), safe('l') + 66, touching ? Math.max(84, safe('r') + 40) : safe('r') + 74);
-  else if (where === 'top') renderer.setInsets(bar + safe('t'), (touching ? 150 : 8) + safe('b'));
+  if (where === 'corners') renderer.setInsets(5 + safe('t'), 5 + safe('b'), safe('l') + 66, touching ? Math.max(104, Math.min(130, w * 0.15), safe('r') + 84) : safe('r') + 74);
+  else if (where === 'top') renderer.setInsets(bar + safe('t'), (touching ? 190 : 8) + safe('b'));
   else renderer.setInsets(8, bar);
   placeThumbs();
 }
@@ -260,7 +260,7 @@ function placeThumbs() {
   if (touchLayer.hidden) return;
   const { left, right } = renderer.fieldEdges(), w = stage.clientWidth, h = stage.clientHeight;
   const beside = document.body.dataset.bar === 'corners', strip = w - right;
-  const d = beside ? Math.max(84, Math.min(132, strip - 8 - safe('r') * 0.3)) : 128, r = d / 2;
+  const d = beside ? Math.max(84, Math.min(156, strip - 8 - safe('r') * 0.3)) : 172, r = d / 2;
   const x = beside ? Math.max(r + 4, Math.min(strip - r - 4, r + 4 + safe('r') * 0.5)) : r + 16 + safe('r');
   const y = safe('b') + (beside ? Math.max(r + 6, Math.min(h * 0.26, h - 150 - r)) : r + 11);
   for (const [k, v] of [['--wd', d], ['--wx', x], ['--wy', y]]) touchLayer.style.setProperty(k, `${Math.round(v)}px`);
@@ -1082,6 +1082,7 @@ function boot() {
     touchContainer: touchLayer,
     toStage,
     tilt: Math.sin(ELEVATION),
+    assist: (id, aim) => (game?.players[id]?.alive ? assistAim(game, game.players[id], aim) : aim),
   });
   if (coarse.matches) document.body.dataset.phone = '';
   input.onJoin(onJoin);

@@ -620,14 +620,15 @@ describe('Zielrad am Handy', () => {
     touch('down', X, Y); await wait(450); touch('up', X, Y);
     assert.equal(input.read('touch', 0).fire, false);
   });
-  test('Tippen schießt: in der Mitte geradeaus, am Rand dorthin', () => {
+  test('Tippen schießt: überall geradeaus, auch am Rand und mit wackligem Daumen', () => {
     touch('down', X + 5, Y - 5); touch('up', X + 5, Y - 5);
     let i = input.read('touch', 0);
     assert.deepEqual([i.fire, i.aim, i.autoAim], [true, null, false]);
-    touch('down', X, Y - 45); touch('up', X, Y - 45);
+    for (let k = 0; k < 20; k++) input.read('touch', 0);
+    touch('down', X, Y - 45); touch('move', X + 9, Y - 38); touch('up', X + 9, Y - 38);
     i = input.read('touch', 0);
     assert.equal(i.fire, true);
-    near(i.aim, -Math.PI / 2);
+    assert.equal(i.aim, null);
   });
   test('neben dem Feld zählt der Weg des Daumens, nicht die Stelle', () => {
     touch('down', 800, 60);

@@ -109,6 +109,20 @@ export function traceShot(game, side, src, angle, rocket, bounces, wide = 0) {
   return shot;
 }
 
+const MAGNET = 0.075;                                // gut vier Grad
+/** Zielhilfe für den Daumen: steht ein sichtbarer Feind frei und fast in der Linie, rastet die Richtung auf ihm ein. */
+export function assistAim(game, p, angle) {
+  let best = angle, least = MAGNET;
+  for (const e of game.enemies) {
+    if (!e.alive || e.hidden) continue;
+    const to = Math.atan2(e.y - p.y, e.x - p.x), d = Math.abs(Math.atan2(Math.sin(to - angle), Math.cos(to - angle)));
+    if (d >= least) continue;
+    const s = traceShot(game, 'p', p, to, false, 0);
+    if (s.kind === 'e' && s.ref === e) { best = to; least = d; }
+  }
+  return best;
+}
+
 /** Wo ein Schuss von p in Richtung angle auf die erste Wand trifft: bis dorthin geht die Ziellinie. */
 export function aimEnd(game, p, angle) {
   const b = { x: p.x, y: p.y, vx: Math.cos(angle), vy: Math.sin(angle) };

@@ -139,8 +139,8 @@ Geschosse nahe am eigenen Panzer erscheinen in der Gegenwart, weit entfernte mit
   Größen richten sich nach der Bühne (`@container stage`, `cqw`, `cqh`), nicht nach dem Fenster.
 - `[data-bar="corners"]`: Anzeige links am Rand, Pause rechts oben, rechts unten Zielrad und Mine neben dem Feld
   (`placeThumbs`). Das Feld nutzt die ganze Höhe.
-- Finger: Ziehen links fährt, der Stick folgt dem Daumen. Zielrad: am Rand angefasst gilt die Richtung von der Mitte aus, sonst
-  der Weg des Daumens. Loslassen schießt, zurück zum Anker nicht, kurzer Tipp in die Mitte schießt geradeaus, der Turm bleibt
+- Finger: Ziehen links fährt, der Stick folgt dem Daumen. Zielrad: auf dem Rad gilt die Richtung von der Mitte aus, daneben
+  der Weg des Daumens. Loslassen schießt, zurück zum Anker nicht, kurzer Tipp (unter 16 px Weg) schießt geradeaus und dreht nie, `assistAim` rastet bis gut 4 Grad auf freie Feinde ein, der Turm bleibt
   danach stehen. `tilt` gleicht die schräge Sicht aus: Ziellinie und Daumen laufen auf dem Schirm gleich. Beim Abheben gilt die
   Richtung von 50 ms davor. Tipp aufs Feld schießt dorthin, halten und ziehen zielt. `pad.html` folgt denselben Regeln.
 - Vibration (`buzz.js`): Schuss 18 ms, Mine nah und Kiste mittel, Treffer 70-40-110, Verlust 180-60-260. Ein schwächeres Zeichen

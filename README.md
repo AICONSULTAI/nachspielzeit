@@ -71,7 +71,8 @@ Wer darüberfährt, hat sie geladen, und die nächsten Schüsse sind Raketen.
 
 Am Handy liegt rechts neben dem Feld das Zielrad, der Daumen verdeckt also nichts. Drehen richtet den Turm in alle
 Richtungen aus, die Ziellinie reicht dabei bis zur nächsten Wand. Loslassen schießt, zurück zur Mitte gezogen fällt kein
-Schuss, und ein Tipp in die Mitte schießt noch einmal in dieselbe Richtung. Ein Tipp aufs Feld schießt weiterhin dorthin.
+Schuss, und ein Tipp irgendwo aufs Rad schießt noch einmal in dieselbe Richtung.
+Steht ein Feind frei und fast genau in der Linie, rastet das Rohr auf ihm ein. Ein Tipp aufs Feld schießt weiterhin dorthin.
 
 Android-Handys vibrieren bei Treffern, beim eigenen Verlust, bei Minen in der Nähe und ganz kurz bei jedem Schuss. Schalter in
 der Pause. Browser am iPhone können nicht vibrieren.
