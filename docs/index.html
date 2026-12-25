@@ -3,16 +3,25 @@
 <head>
 <meta charset="utf-8">
 <title>Kettenreaktion</title>
-<meta name="claude:search" content="Kettenreaktion ist ein Panzerspiel für 1 bis 4 Personen gleichzeitig an einem Bildschirm: Arenen von oben, abprallende Granaten, Minen und 20 Einsätze durch Wüste, Hafen, Schnee und Festung gegen die Eiserne Kolonne. Die Leben sind Reservepanzer, ihre Zahl ist einstellbar. Steuerbar mit Tastatur, Maus, Gamepad, Touch oder Handy.">
+<meta name="claude:search" content="Kettenreaktion ist ein buntes 3D-Panzerspiel für 1 bis 4 Personen gleichzeitig, an einem Bildschirm oder jeder am eigenen Handy oder PC: knuffige Panzer mit Gesichtern, abprallende Geschosse, Minen und 20 Einsätze über Insel, Hafen, Schneeland und Lavaburg gegen die Eiserne Kolonne. Die Zahl der Leben ist einstellbar, von 1 bis 10 oder endlos. Freie Plätze fährt die KI.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#282a26">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23282a26'/%3E%3Cpath d='M9 15l2-6h9l2 6z M20 10h11v2.5H21z M3 16h24l2 4H3z' fill='%23ffcf33'/%3E%3Crect x='2' y='20' width='28' height='7' rx='3.5' fill='%23f4f1e6'/%3E%3Cg fill='%23282a26'%3E%3Ccircle cx='7' cy='23.5' r='1.8'/%3E%3Ccircle cx='13' cy='23.5' r='1.8'/%3E%3Ccircle cx='19' cy='23.5' r='1.8'/%3E%3Ccircle cx='25' cy='23.5' r='1.8'/%3E%3C/g%3E%3C/svg%3E">
+<meta name="theme-color" content="#4cc9f5">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' rx='11' fill='%234cc9f5'/><g fill='%23ffc91f' stroke='%232b2a55' stroke-width='2.2' stroke-linejoin='round'><rect x='23' y='13' width='14' height='8' rx='4'/><path d='M9 24c0-9 4-13 10-13s10 4 10 13z'/><rect x='5' y='21' width='30' height='8' rx='4'/><rect x='3' y='26' width='34' height='9' rx='4.5' fill='%232b2a55'/></g><g fill='%23fffaf0'><circle cx='10' cy='30.5' r='2'/><circle cx='20' cy='30.5' r='2'/><circle cx='30' cy='30.5' r='2'/></g></svg>">
 <link rel="stylesheet" href="./css/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 </head>
 <body data-state="boot">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <symbol id="i-tank" viewBox="0 0 40 22"><path d="M25 6h14v2.6H25zM12 10l2.6-6.4h9.6L27 10zM4.5 10.6h28l4 4.4H3z"/><path fill-rule="evenodd" d="M7 15.4h26a3.3 3.3 0 0 1 0 6.6H7a3.3 3.3 0 0 1 0-6.6zm1 1.8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></symbol>
+  <symbol id="i-tank" viewBox="0 0 40 30">
+    <g stroke="var(--tank-line, #2b2a55)" stroke-width="2.2" stroke-linejoin="round">
+      <rect x="23" y="7.5" width="15.5" height="8" rx="4"/>
+      <path d="M9 18.5C9 9 13 4 19 4s10 5 10 14.500z"/>
+      <rect x="4.5" y="15.5" width="31" height="8" rx="4"/>
+      <rect x="2" y="20" width="36" height="9" rx="4.5" fill="var(--tank-line, #2b2a55)"/>
+    </g>
+    <g fill="var(--tank-wheel, #fffaf0)"><circle cx="8.500" cy="24.500" r="2.2"/><circle cx="16" cy="24.500" r="2.2"/><circle cx="24" cy="24.500" r="2.2"/><circle cx="31.500" cy="24.500" r="2.2"/></g>
+  </symbol>
+  <symbol id="i-inf" viewBox="0 0 40 22"><path fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" d="M20 11c-3-4.500-5.500-7-9-7a7 7 0 0 0 0 14c3.500 0 6-2.500 9-7s5.500-7 9-7a7 7 0 0 1 0 14c-3.500 0-6-2.500-9-7z"/></symbol>
   <symbol id="i-shell" viewBox="0 0 8 18"><path d="M4 0c2.4 2 3.4 4.6 3.4 7.5V13H.6V7.5C.6 4.600 1.6 2 4 0zM.6 14.4h6.8V18H.6z"/></symbol>
 </svg>
 <canvas id="scene" aria-hidden="true"></canvas>
@@ -24,7 +33,7 @@
   <section id="intro" aria-label="Vorgeschichte" hidden>
     <p class="beat beat-1">Heute Nacht ist die Eiserne Kolonne durchgebrochen. Neun Panzertypen, und jeder kämpft anders.</p>
     <p class="beat beat-2">Auf unserer Seite fahren noch vier. Einer davon ist deiner.</p>
-    <p class="beat beat-3">20 Einsätze durch Wüste, Hafen, Schnee und Festung. Hinter der letzten Mauer wartet der Koloss.</p>
+    <p class="beat beat-3">20 Einsätze: Insel, Hafen, Schneeland und Lavaburg. Hinter der letzten Mauer wartet der Koloss.</p>
     <p class="scrollhint">Runterscrollen</p>
     <button type="button" id="skip" class="btn btn-solid">Direkt zum Panzer</button>
   </section>
@@ -40,15 +49,16 @@
       <div class="startrow">
         <div class="stepper" role="group" aria-label="Start mit Einsatz">
           <button type="button" class="btn step-prev" data-key="prev" aria-label="Früherer Einsatz">&#8249;</button>
-          <span class="stepper-text"><b class="stencil mission-label">Einsatz 1</b><span class="mission-name"></span></span>
+          <span class="stepper-text"><b class="mission-label">Einsatz 1</b><span class="mission-name"></span></span>
           <button type="button" class="btn step-next" data-key="next" aria-label="Späterer Einsatz">&#8250;</button>
         </div>
         <button type="button" id="kickoff" class="btn btn-solid">Losfahren</button>
       </div>
       <p class="why" aria-live="polite"></p>
       <div class="toggles">
+        <button type="button" class="btn" id="phones">Handy oder PC verbinden</button>
+        <button type="button" class="btn" id="join-open">Mit Code mitspielen</button>
         <button type="button" class="btn" id="ff" aria-pressed="false"></button>
-        <button type="button" class="btn" id="phones">Handys als Controller</button>
         <button type="button" class="btn" id="sound" aria-pressed="true"></button>
         <button type="button" class="linkbtn" id="rewatch">Vorgeschichte ansehen</button>
       </div>
@@ -56,30 +66,35 @@
   </section>
 
   <section id="hud" aria-label="Spielstand" hidden>
-    <p class="hud-mission"><b class="stencil"></b> <span></span></p>
+    <p class="hud-mission"><b></b> <span></span></p>
     <button type="button" class="btn hud-pause" aria-label="Pause">II</button>
     <div class="hud-corners"></div>
+    <p class="turn-hint" hidden>Dreh dein Handy quer</p>
   </section>
 
   <section id="briefing" aria-live="polite" hidden>
-    <b class="stencil briefing-num"></b>
-    <span class="stencil briefing-name"></span>
-    <span class="briefing-line"></span>
-    <ul class="briefing-new"></ul>
+    <div class="banner">
+      <b class="briefing-num"></b>
+      <span class="briefing-name"></span>
+      <span class="briefing-line"></span>
+      <ul class="briefing-new"></ul>
+    </div>
   </section>
 
   <section id="cleared" aria-live="polite" hidden>
-    <h2 class="stencil cleared-title"></h2>
-    <p class="score-caption">Abschüsse in diesem Einsatz</p>
-    <ul class="scorelist"></ul>
-    <p class="spare"></p>
+    <div class="banner">
+      <h2 class="cleared-title"></h2>
+      <p class="score-caption">Abschüsse in diesem Einsatz</p>
+      <ul class="scorelist"></ul>
+      <p class="spare"></p>
+    </div>
   </section>
 
   <section id="end" class="dialog-screen" role="dialog" aria-labelledby="end-title" hidden>
     <div class="board">
-      <h2 class="stencil" id="end-title"></h2>
+      <h2 id="end-title"></h2>
       <p class="end-sub"></p>
-      <table class="results"><thead><tr><th scope="col">Panzer</th><th scope="col">Abschüsse</th><th scope="col">Verloren</th></tr></thead><tbody></tbody></table>
+      <table class="results" role="table"><thead class="visually-hidden" role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Panzer</th><th scope="col" role="columnheader">Abschüsse</th><th scope="col" role="columnheader">Verloren</th></tr></thead><tbody role="rowgroup"></tbody></table>
       <div class="actions">
         <button type="button" class="btn btn-solid" id="again"></button>
         <button type="button" class="btn" id="end-lobby">Zur Aufstellung</button>
@@ -89,7 +104,8 @@
 
   <section id="pause" class="dialog-screen" role="dialog" aria-labelledby="pause-title" hidden>
     <div class="board">
-      <h2 class="stencil" id="pause-title">Pause</h2>
+      <h2 id="pause-title">Pause</h2>
+      <p class="remote-status" id="pause-note" hidden>Die Pause gilt für alle. Hat der Gastgeber angehalten, geht es erst bei ihm weiter.</p>
       <div class="actions">
         <button type="button" class="btn btn-solid" id="resume">Weiterspielen</button>
         <button type="button" class="btn" id="restart">Einsatz neu starten</button>
@@ -105,19 +121,48 @@
 
   <section id="remote" class="dialog-screen" role="dialog" aria-labelledby="remote-title" hidden>
     <div class="board">
-      <h2 class="stencil" id="remote-title">Handys als Controller</h2>
-      <p class="remote-status"></p>
+      <h2 id="remote-title">Handy oder PC verbinden</h2>
+      <p class="remote-status" role="status"></p>
       <div class="remote-body" hidden>
-        <canvas class="qr" width="10" height="10" role="img" aria-label="QR-Code zur Controller-Seite"></canvas>
-        <div>
-          <p>QR-Code mit dem Handy scannen oder diese Adresse öffnen:</p>
-          <p class="remote-url"></p>
-          <p>Code</p>
-          <p class="stencil remote-code"></p>
-          <ul class="remote-pads"></ul>
+        <div class="remote-main">
+          <figure>
+            <canvas class="qr" width="10" height="10" role="img" aria-label="QR-Code zum Mitspielen mit eigenem Bild"></canvas>
+          </figure>
+          <div>
+            <h3>Mitspielen mit eigenem Bild</h3>
+            <p>QR-Code scannen oder Code eingeben:</p>
+            <p class="remote-code"></p>
+            <p class="remote-url"></p>
+            <button type="button" class="btn" id="remote-copy">Link kopieren</button>
+          </div>
         </div>
+        <div class="remote-alt">
+          <button type="button" class="btn" id="remote-padtoggle" aria-expanded="false" aria-controls="remote-padbox">Handy nur als Controller</button>
+          <div id="remote-padbox" hidden>
+            <canvas class="qr-pad" width="10" height="10" role="img" aria-label="QR-Code zur Controller-Seite"></canvas>
+            <p class="remote-padurl"></p>
+          </div>
+        </div>
+        <ul class="remote-pads"></ul>
       </div>
       <div class="actions"><button type="button" class="btn btn-solid" id="remote-close">Zurück zur Aufstellung</button></div>
+    </div>
+  </section>
+
+  <section id="join" class="dialog-screen" role="dialog" aria-labelledby="join-title" hidden>
+    <div class="board">
+      <h2 id="join-title">Mit Code mitspielen</h2>
+      <form class="join-form" novalidate>
+        <label for="join-code">Code vom Gastgeber</label>
+        <input id="join-code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <button type="submit" class="btn btn-solid" id="join-go">Mitspielen</button>
+      </form>
+      <p class="join-text" role="status"></p>
+      <ul class="join-seats" aria-label="Plätze beim Gastgeber"></ul>
+      <div class="actions">
+        <button type="button" class="btn btn-solid" id="join-again">Nochmal</button>
+        <button type="button" class="btn" id="join-leave">Zurück</button>
+      </div>
     </div>
   </section>
 

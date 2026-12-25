@@ -185,7 +185,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Weiße Wand, Wandreihen oben und unten, Sicht frei in der Mitte.
-  { label: 'Einsatz 11', name: 'Weiße Wand', line: 'Schnee und Nebel. Achtet auf ihre Lichtbänder.', act: 2, map: [
+  { label: 'Einsatz 11', name: 'Weiße Wand', line: 'Schnee und Nebel. Achtet auf die bunten Kuppeln.', act: 2, map: [
     '..........................',
     '.1......##########......2.',
     '.......X###########..#....',

@@ -518,3 +518,94 @@ describe('Audio ohne Browser', () => {
     a.stop();
   });
 });
+
+describe('Mitspieler am eigenen Gerät', () => {
+  const saved = [globalThis.window, globalThis.document];
+  let input;
+  const key = (type, code) => { const ev = new Event(type, { cancelable: true }); ev.code = code; globalThis.window.dispatchEvent(ev); };
+  const pointer = (type, extra) => { globalThis.window.dispatchEvent(Object.assign(new Event(type), { pointerType: 'mouse' }, extra)); };
+
+  before(() => {
+    globalThis.window = new EventTarget();
+    globalThis.document = Object.assign(new EventTarget(), { hidden: false });
+    input = createInput({ screenToField: (x, y) => ({ x, y }), getPlayer: () => ({ x: 0, y: 0 }) });
+    input.setActive(true);
+  });
+  after(() => { input.dispose(); [globalThis.window, globalThis.document] = saved; });
+
+  test("'own' folgt dem, was zuletzt benutzt wurde", () => {
+    pointer('pointermove', { clientX: 0, clientY: 0 });
+    pointer('pointermove', { clientX: 0, clientY: 10 });
+    key('keydown', 'KeyD');
+    let i = input.read('own', 0);
+    assert.equal(i.mx, 1);
+    near(i.aim, Math.PI / 2);
+    assert.equal(i.autoAim, false);
+    key('keyup', 'KeyD');
+    key('keydown', 'ArrowLeft');
+    i = input.read('own', 0);
+    assert.equal(i.mx, -1);
+    assert.equal(i.aim, null);
+    assert.equal(i.autoAim, true);
+    key('keyup', 'ArrowLeft');
+    pointer('pointerdown', { button: 0 });
+    i = input.read('own', 0);
+    assert.equal(i.fire, true);
+    near(i.aim, Math.PI / 2);
+  });
+
+  test('Mitspieler heißen nach ihrem Gerät', () => {
+    input.attachRemote({ pads: [{ view: true, kind: 'pc' }, { view: true, kind: 'phone' }, { view: false }, null] });
+    assert.equal(input.labels('phone0').name, 'PC 1');
+    assert.equal(input.labels('phone1').name, 'Handy 2');
+    assert.equal(input.labels('phone2').name, 'Handy 3');
+    input.attachRemote(null);
+  });
+});
+
+describe('Mitspieler beim Gastgeber', () => {
+  class FakeEmitter {
+    constructor() { this.h = {}; }
+    on(t, f) { (this.h[t] ||= []).push(f); return this; }
+    emit(t, ...a) { for (const f of this.h[t] || []) f(...a); }
+  }
+  class FakeConn extends FakeEmitter {
+    constructor(peer, metadata) { super(); this.peer = peer; this.metadata = metadata; this.open = true; this.sent = []; }
+    send(m) { this.sent.push(m); }
+    close() { if (!this.open) return; this.open = false; this.emit('close'); }
+  }
+  let host;
+  class FakePeer extends FakeEmitter {
+    constructor() { super(); host = this; setTimeout(() => this.emit('open'), 0); }
+    destroy() {}
+  }
+  const saved = [globalThis.window, globalThis.RTCPeerConnection, globalThis.location];
+  before(() => {
+    globalThis.window = { Peer: FakePeer };
+    globalThis.RTCPeerConnection = class {};
+    globalThis.location = { href: 'https://spiel.example/unterordner/' };
+  });
+  after(() => { [globalThis.window, globalThis.RTCPeerConnection, globalThis.location] = saved; });
+
+  test('eigener Link, eigene Kennzeichnung, Bitten und Platzfreigabe', async () => {
+    const got = [];
+    const remote = createRemote({ onMessage: (i, m) => got.push([i, m.t]) });
+    const info = await remote.open();
+    assert.equal(info.joinUrl.href, `https://spiel.example/unterordner/index.html#raum-${info.code}`);
+    const view = new FakeConn('v1', { view: true, kind: 'phone' });
+    const pad = new FakeConn('p1');
+    host.emit('connection', view);
+    host.emit('connection', pad);
+    assert.deepEqual([remote.pads[0].view, remote.pads[0].kind, remote.pads[1].view], [true, 'phone', false]);
+    view.emit('data', { t: 'pause', on: true });
+    pad.emit('data', { t: 'pause', on: true });          // Controller dürfen nicht bitten
+    assert.deepEqual(got, [[0, 'pause']]);
+    assert.equal(remote.send(1, { t: 'lobby' }), false);  // Controller bekommen keinen Spielstand
+    assert.equal(remote.sendSnap(0, { t: 's' }), true);
+    for (let i = 0; i < 500; i++) view.emit('data', { t: 'pause', on: true });
+    assert.ok(got.length <= 90, 'Flut wird gedrosselt');
+    remote.release(0);
+    assert.equal(remote.pads[0], null);
+    remote.close();
+  });
+});

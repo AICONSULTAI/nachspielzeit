@@ -1,7 +1,6 @@
 // Arena: Randmauer, Mauern, Kisten/Fässer, Gräben – je Schauplatz eigener Stil.
 import * as THREE from 'three';
-import { W, H, Builder, rbox, cyl, torus, rng, canvas, canvasTex, disposeTree } from './util.js';
-import { reflectionMaterial } from './ground.js';
+import { W, H, Builder, rbox, cyl, rng, canvas, canvasTex, disposeTree } from './util.js';
 
 const shared = m => (m.userData.shared = true, m);
 const pick = (r, a) => a[(r() * a.length) | 0];
@@ -17,6 +16,8 @@ const lumps = [0, 1, 2].map(k => {
   g.computeVertexNormals(); return g;
 });
 export { lumps };
+const ball = new THREE.SphereGeometry(0.5, 14, 9), ballLow = new THREE.SphereGeometry(0.5, 9, 6), dome = new THREE.SphereGeometry(0.5, 12, 5, 0, Math.PI * 2, 0, Math.PI * 0.56);
+export { ball, ballLow };
 
 function runs(cells) {
   const free = new Set(cells.map(([c, r]) => c + ',' + r)), out = [];
@@ -37,7 +38,7 @@ function runs(cells) {
 function wallPiece(b, act, r, cx, cz, len, vert, h, d, border) {
   const ry = vert ? Math.PI / 2 : 0;
   const at = (u, y, v = 0) => [cx + (vert ? v : u), y, cz + (vert ? -u : v)];
-  const box = (key, col, u, y, v, sx, sy, sz, rad = 0.035, jit = 0) => b.add(key, rbox(+sx.toFixed(2), +sy.toFixed(2), +sz.toFixed(2), rad), col, ...at(u, y, v), 0, ry + (r() - 0.5) * jit, 0);
+  const box = (key, col, u, y, v, sx, sy, sz, rad = 0.035, jit = 0, seg = 1) => b.add(key, rbox(+sx.toFixed(2), +sy.toFixed(2), +sz.toFixed(2), rad, seg), col, ...at(u, y, v), 0, ry + (r() - 0.5) * jit, 0);
   const blocks = (cols, bh, rows, unit, cap) => {
     for (let row = 0; row < rows; row++) {
       const n = Math.max(1, Math.round(len / unit)), w = len / n;
@@ -51,74 +52,50 @@ function wallPiece(b, act, r, cx, cz, len, vert, h, d, border) {
     }
     if (cap) cap(rows * bh);
   };
-  if (act === 0) {
-    const concrete = !border && r() < 0.3;
-    if (concrete) { box('stone', '#8d8270', 0, h * 0.2, 0, len, h * 0.4, d, 0.06); box('stone', '#b3a68c', 0, h * 0.66, 0, len - 0.04, h * 0.62, d * 0.66, 0.1); for (let u = -len / 2 + 0.5; u < len / 2; u += 1) box('metal', '#6b5a48', u, h * 0.99, 0, 0.18, 0.04, 0.06, 0.015); }
-    else blocks(['#b4603a', '#a04f2f', '#c2704a', '#8f4329'], h / 2, 2, 0.72, top => { for (let u = -len / 2 + 0.25; u < len / 2; u += 0.5) if (r() < 0.75) box('stone', pick(r, ['#e29a68', '#cc7c50']), u, top + 0.03, 0, 0.42, 0.09, d * 0.82, 0.04, 0.08); });
-  } else if (act === 1) {
-    if (len > 1.4 && !border) {
-      const col = pick(r, ['#2f8a86', '#a4502f', '#2f8a86', '#8c3b2c', '#345f86']);
-      box('paint', col, 0, h / 2, 0, len - 0.04, h - 0.04, d - 0.1, 0.04);
-      for (let u = -len / 2 + 0.16; u < len / 2 - 0.1; u += 0.2) for (const s of [-1, 1]) box('paint', col, u, h / 2, s * (d / 2 - 0.05), 0.09, h - 0.12, 0.045, 0.02);
-      for (let u = -len / 2 + 0.16; u < len / 2 - 0.1; u += 0.2) box('paint', col, u, h - 0.02, 0, 0.09, 0.04, d - 0.2, 0.015);
-      for (const s of [-1, 1]) for (const v of [-1, 1]) box('metal', '#c2c8cf', s * (len / 2 - 0.06), h / 2, v * (d / 2 - 0.05), 0.09, h, 0.09, 0.02);
-    } else {
-      for (let u = -len / 2; u < len / 2 - 0.3; u += 1) {
-        const w = Math.min(1, len / 2 - u);
-        box('stone', '#8d96a0', u + w / 2, 0.14, 0, w - 0.04, 0.28, d, 0.05);
-        box('stone', '#a7b0b9', u + w / 2, h * 0.6, 0, w - 0.07, h * 0.72, d * 0.5, 0.1);
-        for (let k = 0; k < 3; k++) box('paint', k % 2 ? '#20242a' : '#e5ad23', u + w / 2 + (k - 1) * w * 0.27, h * 0.97, 0, w * 0.26, 0.04, d * 0.4, 0.015);
-      }
+  // eine Reihe dicker runder Blöcke mit hellerer Kappe
+  const chunky = (cols, cap, unit = 1, rad = 0.15) => {
+    const n = Math.max(1, Math.round(len / unit)), w = len / n, ch = h * 0.3;
+    for (let k = 0; k < n; k++) {
+      const u = -len / 2 + (k + 0.5) * w;
+      box('stone', cols[k % cols.length], u, (h - ch * 0.5) / 2, 0, w - 0.03, h - ch * 0.5, d - 0.03, rad);
+      box('stone', cap, u, h - ch * 0.35, 0, w + 0.01, ch, d + 0.03, rad * 0.8, 0, border ? 1 : 2);
     }
+  };
+  if (act === 0) chunky(['#f39a45', '#ee8d38'], '#ffc37a');
+  else if (act === 1) {
+    if (len > 1.4 && !border) {                                        // Container, rundlich
+      const col = pick(r, ['#22b7a4', '#ff9f38', '#4f83ff', '#ffcf3a']);
+      box('paint', col, 0, h / 2, 0, len - 0.04, h - 0.02, d - 0.06, 0.12);
+      for (let u = -len / 2 + 0.3; u < len / 2 - 0.2; u += 0.34) { box('paint', col, u, h - 0.01, 0, 0.17, 0.05, d - 0.3, 0.025); for (const s of [-1, 1]) box('paint', col, u, h / 2, s * (d / 2 - 0.03), 0.17, h - 0.26, 0.05, 0.025); }
+      for (const s of [-1, 1]) box('paint', '#fffaf0', s * (len / 2 - 0.1), h / 2, 0, 0.12, h + 0.03, d - 0.02, 0.05);
+    } else chunky(border ? ['#4f83ff', '#fffaf0'] : ['#7fa8d8', '#8cb4e2'], border ? '#fffaf0' : '#c9def7');
   } else if (act === 2) {
-    blocks(['#6f7d93', '#7d8ba1', '#66738a'], h / 2, 2, 0.95, top => {
-      for (let u = -len / 2; u < len / 2 - 0.05; u += 0.5) {
-        const w = Math.min(0.5, len / 2 - u);
-        b.add('snow', lumps[(r() * 3) | 0], '#eef4fc', ...at(u + w / 2, top + 0.015), 0, r() * 6, 0, w * 1.25, 0.19 + r() * 0.08, d * 0.98);
-      }
-      box('snow', '#e7eef9', 0, top + 0.02, 0, len - 0.02, 0.09, d * 0.9, 0.04);
-    });
-  } else {
-    blocks(['#4a434c', '#3c363f', '#564d55'], h / 2, 2, 0.8);
-    box('metal', '#8b8f99', 0, h + 0.03, 0, len, 0.07, d * 0.86, 0.025);
-    for (let u = -len / 2 + 0.15; u < len / 2; u += 0.35) for (const v of [-0.28, 0.28]) box('metal', '#c9ccd4', u, h + 0.075, v * d, 0.05, 0.03, 0.05, 0.012);
-    for (const s of [-1, 1]) box('ember', null, 0, h / 2, s * (d / 2 - 0.005), len - 0.3, 0.035, 0.02, 0.008);
-  }
+    chunky(['#5fa9ea', '#549fe2'], '#8cc8f7');
+    const n = Math.max(1, Math.round(len / 0.8)), w = len / n;
+    for (let k = 0; k < n; k++) b.add('snow', dome, '#ffffff', ...at(-len / 2 + (k + 0.5) * w, h + 0.02), 0, ry, 0, w * 1.12, 0.26 + r() * 0.08, d * 1.04);
+  } else chunky(['#e0b48a', '#d8aa7e'], '#fff0d8');
 }
 
-function crateTexture() {
-  const c = canvas(128, 128), x = c.getContext('2d'), r = rng(2);
-  x.fillStyle = '#d8d4c8'; x.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 4; i++) { x.fillStyle = `rgba(60,44,24,${0.08 + r() * 0.14})`; x.fillRect(0, i * 32, 128, 32); x.fillStyle = 'rgba(30,20,10,.5)'; x.fillRect(0, i * 32, 128, 3); }
-  for (let i = 0; i < 500; i++) { x.fillStyle = `rgba(50,30,14,${r() * 0.3})`; x.fillRect(r() * 128, r() * 128, 1 + r() * 14, 1); }
-  return canvasTex(c);
-}
-
+// Kiste aus dicken Brettern oder drei Fässer
 function addStack(b, r, act) {
-  const crate = (x, y, z, w, h, d, ry) => {
-    const col = pick(r, ['#8d9446', '#a99d4c', '#7d8a52', '#b98d45']);
-    const cs = Math.cos(ry), sn = Math.sin(ry);
-    const put = (key, sx, sy, sz, col2, ox, oy, oz) => b.add(key, rbox(sx, sy, sz, 0.02, 1), col2, x + ox * cs + oz * sn, y + oy, z - ox * sn + oz * cs, 0, ry, 0);
-    put('wood', w, h, d, col, 0, h / 2, 0);
-    for (const s of [-1, 1]) put('metal', 0.07, h + 0.02, d + 0.025, '#3f454c', s * w * 0.32, h / 2, 0);
-    put('paint', w * 0.34, 0.012, d * 0.2, '#ffd23a', 0, h + 0.004, 0);
-    for (const s of [-1, 1]) put('metal', 0.09, 0.05, 0.03, '#cfd5da', s * w * 0.32, h * 0.72, d / 2 + 0.012);
-  };
-  const barrel = (x, z, col) => {
-    b.add('paint', cyl(0.2, 0.2, 0.62, 18), col, x, 0.31, z);
-    for (const y of [0.03, 0.22, 0.42, 0.61]) b.add('metal', torus(0.2, 0.016, 6, 20), '#7a828c', x, y, z, Math.PI / 2, 0, 0);
-    b.add('paint', cyl(0.203, 0.203, 0.09, 18), '#f2c42c', x, 0.32, z);
-    b.add('metal', cyl(0.05, 0.05, 0.03, 8), '#cfd5da', x + 0.08, 0.63, z + 0.05);
-  };
   const kind = r();
   if (kind < 0.62) {
-    crate((r() - 0.5) * 0.04, 0, (r() - 0.5) * 0.04, 0.86, 0.4, 0.84, (r() - 0.5) * 0.14);
-    crate((r() - 0.5) * 0.14, 0.4, (r() - 0.5) * 0.14, 0.62, 0.32, 0.58, (r() - 0.5) * 0.8);
+    const W2 = 0.86, H2 = 0.66;
+    b.add('paint', rbox(W2 - 0.08, H2 - 0.06, W2 - 0.08, 0.06), '#e2a55c', 0, H2 / 2, 0);
+    for (const s of [-1, 1]) for (const q of [-1, 1]) {
+      b.add('paint', rbox(0.16, H2, 0.16, 0.06), '#b87333', s * (W2 / 2 - 0.08), H2 / 2, q * (W2 / 2 - 0.08));
+      b.add('paint', rbox(W2, 0.13, 0.15, 0.055), '#b87333', 0, q < 0 ? 0.075 : H2 - 0.03, s * (W2 / 2 - 0.07));
+      b.add('paint', rbox(0.15, 0.13, W2, 0.055), '#b87333', s * (W2 / 2 - 0.07), q < 0 ? 0.075 : H2 - 0.03, 0);
+    }
+    for (const s of [-1, 1]) b.add('paint', rbox(0.9, 0.08, 0.13, 0.035), '#c98342', 0, H2 - 0.015, 0, 0, s * Math.PI / 4, 0);
   } else {
-    const c = ['#c8452e', '#c8452e', '#3b7a74', '#d07a28'];
-    barrel(-0.22, -0.2, pick(r, c)); barrel(0.23, -0.14, pick(r, c)); barrel(-0.04, 0.23, pick(r, c));
+    const c = ['#22b7a4', '#4f83ff', '#ff9f38'];
+    for (const [x, z, k] of [[-0.22, -0.2, 0], [0.23, -0.14, 1], [-0.02, 0.23, 2]]) {
+      b.add('paint', rbox(0.42, 0.62, 0.42, 0.2, 3), c[(k + ((r() * 3) | 0)) % 3], x, 0.31, z);
+      b.add('paint', cyl(0.215, 0.215, 0.09, 20), '#fffaf0', x, 0.32, z);
+    }
   }
-  if (act === 2) b.add('snow', lumps[1], '#eef4fc', (r() - 0.5) * 0.2, kind < 0.62 ? 0.73 : 0.64, (r() - 0.5) * 0.2, 0, r() * 6, 0, 0.4, 0.1, 0.36);
+  if (act === 2) b.add('snow', ball, '#ffffff', 0, kind < 0.62 ? 0.68 : 0.62, 0, 0, 0, 0, 0.62, 0.2, 0.56);
 }
 
 function waterNormal() {
@@ -133,32 +110,24 @@ function waterNormal() {
 }
 export function lavaTexture() {
   const N = 256, c = canvas(N, N), x = c.getContext('2d'), r = rng(31);
-  x.fillStyle = '#e8560f'; x.fillRect(0, 0, N, N);
+  x.fillStyle = '#ff8a1f'; x.fillRect(0, 0, N, N);
   const blob = (bx, by, s, col) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { const g = x.createRadialGradient(bx + ox, by + oy, 0, bx + ox, by + oy, s); g.addColorStop(0, col); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); x.fillStyle = g; x.fillRect(bx + ox - s, by + oy - s, s * 2, s * 2); } };
-  for (let i = 0; i < 40; i++) blob(r() * N, r() * N, 14 + r() * 30, 'rgba(255,208,80,.9)');
-  for (let i = 0; i < 70; i++) blob(r() * N, r() * N, 8 + r() * 22, 'rgba(60,8,2,.95)');
+  for (let i = 0; i < 40; i++) blob(r() * N, r() * N, 14 + r() * 30, 'rgba(255,214,70,.95)');
+  for (let i = 0; i < 70; i++) blob(r() * N, r() * N, 8 + r() * 22, 'rgba(238,96,22,.8)');
   return canvasTex(c, { repeat: true });
 }
 
 export function createTiles(scene, ground) {
   const std = o => shared(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }));
-  const wood = crateTexture();
   const M = {
-    stone: std({ roughness: 0.88 }), paint: std({ roughness: 0.5, metalness: 0.15 }), metal: std({ roughness: 0.34, metalness: 0.75 }),
-    wood: std({ roughness: 0.75, map: wood }), snow: std({ roughness: 0.7, emissive: '#5a6f94', emissiveIntensity: 0.18 }),
-    ember: shared(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 0.42, 0.08) })),
+    stone: std({ roughness: 0.72 }), paint: std({ roughness: 0.45 }), metal: std({ roughness: 0.4, metalness: 0.3 }),
+    snow: std({ roughness: 0.75, emissive: '#7fa9e0', emissiveIntensity: 0.16 }),
+    ember: shared(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.7, 0.2) })),
   };
   M.ember.userData.noShadow = true;
   const normal = waterNormal(), lava = lavaTexture();
-  const liquid = {
-    1: shared(new THREE.MeshStandardMaterial({ color: '#0f4c5e', roughness: 0.08, metalness: 0.4, normalMap: normal, envMapIntensity: 2 })),
-    2: shared(new THREE.MeshStandardMaterial({ color: '#123a5c', roughness: 0.06, metalness: 0.45, normalMap: normal, envMapIntensity: 1.6 })),
-    3: shared(new THREE.MeshBasicMaterial({ map: lava, color: new THREE.Color(1.45, 1.3, 1.2) })),
-    0: shared(new THREE.MeshStandardMaterial({ color: '#5a3a1e', roughness: 1 })),
-  };
-  const white = canvas(4, 4); white.getContext('2d').fillStyle = '#fff'; white.getContext('2d').fillRect(0, 0, 4, 4);
-  const waterRefl = shared(reflectionMaterial(canvasTex(white, { srgb: false })));
-  waterRefl.uniforms.uStrength.value = 0.55;
+  const water = shared(new THREE.MeshStandardMaterial({ color: '#25c3ea', roughness: 0.18, normalMap: normal, normalScale: new THREE.Vector2(0.5, 0.5), emissive: '#0a86b8', emissiveIntensity: 0.35, envMapIntensity: 1.2 }));
+  const liquid = [water, water, water, shared(new THREE.MeshBasicMaterial({ map: lava }))];
 
   let group = null, border = null, borderAct = -1, crates = new Map(), lavaCells = [];
 
@@ -171,9 +140,8 @@ export function createTiles(scene, ground) {
     for (const z of [-7.82, 7.82]) for (let x = -13.5; x < 13.4; x += 3) wallPiece(b, act, r, x + 1.5, z, 2.94, false, 0.38, 0.5, true);
     for (const x of [-13.42, 13.42]) for (let z = -7.5; z < 7.4; z += 3) wallPiece(b, act, r, x, z + 1.5, 2.94, true, 0.56, 0.66, true);
     for (const x of [-13.42, 13.42]) for (const z of [-7.82, 7.82]) {
-      b.add('stone', rbox(0.9, 0.8, 0.9, 0.09), ['#a4532f', '#8d96a0', '#7d8ba1', '#4a434c'][act], x, 0.4, z);
-      b.add('metal', rbox(0.5, 0.12, 0.5, 0.04), '#3a414b', x, 0.84, z);
-      b.add(act === 3 ? 'ember' : 'paint', rbox(0.2, 0.06, 0.2, 0.02), act === 3 ? null : '#f2c42c', x, 0.92, z);
+      b.add('stone', rbox(0.98, 0.84, 0.98, 0.24, 3), ['#ee8d38', '#4f83ff', '#7db8ec', '#d8aa7e'][act], x, 0.42, z);
+      b.add('paint', ball, ['#ffe08c', '#ffcf3a', '#ffffff', '#ffb23a'][act], x, 0.98, z, 0, 0, 0, 0.56);
     }
     border = b.build(M); scene.add(border);
   }
@@ -209,22 +177,18 @@ export function createTiles(scene, ground) {
       const stone = new Builder(), pos = [], uv = [], nor = [];
       const wet = (c, row) => water.has(c + ',' + row);
       const depth = [0.46, 0.34, 0.3, 0.2][act];
-      const face = ['#9a6c38', '#4c5560', '#8fb4d8', '#241c1e'][act];
+      const face = ['#e2a448', '#86b9c4', '#a4cdf4', '#3d3f78'][act];
       for (const key of water) {
         const [c, row] = key.split(',').map(Number), x = c - 12.5, z = row - 7;
         for (const [dx, dz] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) { pos.push(c - 13 + dx, -depth, row - 7.5 + dz); nor.push(0, 1, 0); uv.push((c + dx) / 3.2, -(row + dz) / 3.2); }
         if (act === 3) lavaCells.push([x, z]);
-        if (act === 0 && r() < 0.6) stone.add('stone', lumps[(r() * 3) | 0], '#7b5530', x + (r() - 0.5) * 0.6, -depth, z + (r() - 0.5) * 0.6, 0, r() * 6, 0, 0.3, 0.18, 0.25);
-        if (act === 2 && r() < 0.6) stone.add('snow', lumps[(r() * 3) | 0], '#cfe4f8', x + (r() - 0.5) * 0.5, -depth, z + (r() - 0.5) * 0.5, 0, r() * 6, 0, 0.36, 0.08, 0.3);
         for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           if (wet(c + dc, row + dr)) continue;
           const ry = dc ? Math.PI / 2 : 0;
           stone.add('stone', rbox(1, depth + 0.1, 0.1, 0.01), face, x + dc * 0.46, -(depth + 0.1) / 2 - 0.005, z + dr * 0.46, 0, ry, 0);
-          for (let k = 0; k < 3; k++) {
-            const o = (k - 1) * 0.335, X = x + dc * 0.5 + (dc ? 0 : o), Z = z + dr * 0.5 + (dr ? 0 : o);
-            if (act === 0) stone.add('stone', lumps[(r() * 3) | 0], pick(r, ['#d9a864', '#c48e4d', '#e6bd7c']), X, 0.0, Z, 0, r() * 6, 0, 0.36 + r() * 0.1, 0.14, 0.3);
-            else if (act === 2) stone.add('snow', lumps[(r() * 3) | 0], '#eef4fc', X, 0.0, Z, 0, r() * 6, 0, 0.4 + r() * 0.1, 0.14 + r() * 0.08, 0.3);
-            else stone.add(act === 1 ? 'stone' : 'metal', rbox(0.315, 0.1, 0.19, 0.035), pick(r, act === 1 ? ['#b7bfc6', '#9aa3ab', '#e0a924'] : ['#6b6e78', '#565962']), X, 0.01, Z, 0, ry, 0);
+          for (let k = 0; k < 2; k++) {                       // runde Randsteine
+            const o = (k - 0.5) * 0.5, X = x + dc * 0.5 + (dc ? 0 : o), Z = z + dr * 0.5 + (dr ? 0 : o);
+            stone.add(act === 2 ? 'snow' : 'stone', rbox(0.49, 0.16, 0.24, 0.075), ['#ffe6a8', '#fffaf0', '#ffffff', '#ffe6c4'][act], X, 0.0, Z, 0, ry, 0);
           }
         }
       }
@@ -234,18 +198,15 @@ export function createTiles(scene, ground) {
       wg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       const wm = new THREE.Mesh(wg, liquid[act]); wm.receiveShadow = act !== 3;
       group.add(wm, stone.build(M));
-      if (act === 1) { const wr = new THREE.Mesh(wg, waterRefl); wr.position.y = 0.012; wr.renderOrder = 2; group.add(wr); }
     }
   }
 
   return {
-    load, waterRefl, materials: M, get lavaCells() { return lavaCells; },
+    load, materials: M, get lavaCells() { return lavaCells; },
     breakCrate(c, r) { const g = crates.get(c + ',' + r); if (!g) return false; crates.delete(c + ',' + r); disposeTree(g); return true; },
     update(time) {
       normal.offset.set(time * 0.035, time * 0.022);
       lava.offset.set(time * 0.06, time * 0.025);
-      waterRefl.uniforms.uTime.value = time;
-      M.ember.color.setRGB(1.5, 0.42, 0.08).multiplyScalar(0.85 + Math.sin(time * 2.3) * 0.15);
     },
   };
 }

@@ -371,8 +371,8 @@ function updateShells(game, dt) {
       const ox = b.x, oy = b.y;
       if (moveShell(game.tiles, b, h)) {
         if (b.bounces <= 0) { b.x = ox; b.y = oy; popShell(game, b); continue; }
-        b.bounces--; b.hot = true;
-        emit(game, { type: 'bounce', x: b.x, y: b.y });
+        b.bounces--; b.hot = true; b.hops = (b.hops || 0) + 1;
+        emit(game, { type: 'bounce', x: b.x, y: b.y, n: b.hops - 1 });
       }
       shellHits(game, b);
     }

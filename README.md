@@ -1,10 +1,12 @@
 # Kettenreaktion
 
-Panzerspiel für 1 bis 4 Personen gleichzeitig vor einem Bildschirm. Läuft im Browser, ohne Installation und ohne
-Build-Schritt.
+Buntes Panzerspiel für 1 bis 4 Personen gleichzeitig: vor einem Bildschirm oder jeder am eigenen Handy oder PC.
+Läuft im Browser, ohne Installation und ohne Build-Schritt.
+
+**Spielen: https://aiconsultai.github.io/nachspielzeit/**
 
 Die Eiserne Kolonne ist über Nacht durchgebrochen. Vier Panzer sind übrig und fahren ihr entgegen: 20 Einsätze
-durch Wüste, Hafen, Schnee und Festung, mit abprallenden Granaten, Minen und neun Feindtypen. Am Ende steht der
+über Insel, Hafen, Schneeland und Lavaburg, mit abprallenden Granaten, Minen und neun Feindtypen. Am Ende steht der
 Koloss.
 
 Das Spiel gehört zum Genre der Panzer-Arenen von oben. Name, Fahrzeuge, Gegner, Level, Musik und Texte sind für
@@ -45,7 +47,16 @@ und Flieder gehört den vier Spielern.
 Beitreten: in der Aufstellung die Feuertaste des Geräts drücken. Freie Plätze kann die KI übernehmen. Pause:
 Escape, P oder Start am Gamepad.
 
-Handys verbinden sich direkt mit dem Spiel (WebRTC). Für die Vermittlung wird der öffentliche PeerJS-Server
+## Zusammen am Handy und PC
+
+1. Am Gastgeber-Gerät: **Handy oder PC verbinden**. Es erscheinen ein QR-Code und ein Code.
+2. Die anderen scannen den QR-Code oder öffnen das Spiel und tippen auf **Mit Code mitspielen**.
+3. Jedes Gerät bekommt einen Platz und zeigt das Spiel mit eigenem Bild. Der Gastgeber startet.
+
+Vor dem Gastgeber-Gerät können weitere Personen sitzen, zusammen bis zu vier. Wer die Verbindung verliert, wird bis zur
+Rückkehr von der KI vertreten. **Handy nur als Controller** zeigt auf dem Handy statt des Spiels zwei Daumenfelder.
+
+Die Geräte verbinden sich direkt miteinander (WebRTC). Für die Vermittlung wird der öffentliche PeerJS-Server
 genutzt, sonst lädt das Spiel nichts von außen. Dafür muss das Spiel unter einer Adresse laufen, die das Handy
 erreicht, also im Netz oder im selben WLAN, nicht unter `localhost`.
 
@@ -57,7 +68,7 @@ erreicht, also im Netz oder im selben WLAN, nicht unter `localhost`.
 | `docs/js/levels.js` | die 20 Einsätze als Textkarten |
 | `docs/js/render.js`, `docs/js/render/` | Gelände, Licht, Panzer, Effekte (Three.js) |
 | `docs/js/audio.js` | alle Geräusche und die Musik, im Browser erzeugt |
-| `docs/js/input.js`, `docs/js/remote.js`, `docs/pad.html` | Tastatur, Maus, Gamepad, Touch, Handys |
+| `docs/js/input.js`, `docs/js/remote.js`, `docs/js/net.js`, `docs/pad.html` | Tastatur, Maus, Gamepad, Touch, andere Geräte |
 | `docs/js/ui.js`, `docs/js/main.js`, `docs/index.html`, `docs/css/` | Oberfläche und Spielschleife |
 | `notizen/SPEC.md` | Bauplan mit allen Werten |
 
@@ -69,4 +80,4 @@ node --test tests/*.test.mjs
 
 - [Three.js](https://threejs.org) (MIT), `vendor/three`
 - [PeerJS](https://peerjs.com) (MIT), `vendor/peerjs.min.js`
-- Schriften Saira Stencil One und Sofia Sans Condensed (SIL Open Font License 1.1), `vendor/fonts`
+- Schriften Lilita One und M PLUS Rounded 1c (SIL Open Font License 1.1), `vendor/fonts`

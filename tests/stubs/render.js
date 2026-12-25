@@ -27,7 +27,7 @@ export function createRenderer(canvas) {
       g.fillStyle = '#d9b978'; g.fillRect(ox, oy, 26 * s, 15 * s);
       g.fillStyle = '#c9a866'; for (let i = 0; i < 90; i++) g.fillRect(ox + ((i * 7.3) % 25.6) * s, oy + ((i * 3.7) % 14.7) * s, 0.35 * s, 0.1 * s);
       g.fillStyle = '#9c8a68'; for (const [x, y, w, h] of [[5, 3, 4, 1], [17, 11, 4, 1], [12, 5, 1, 5]]) g.fillRect(ox + x * s, oy + y * s, w * s, h * s);
-      if (mode !== 'game') { g.fillStyle = 'rgba(70,52,30,.75)'; g.font = `400 ${2.2 * s}px "Saira Stencil One"`; g.textAlign = 'center'; g.fillText('KETTENREAKTION', W / 2, oy + 4.6 * s); }
+      if (mode !== 'game') { g.fillStyle = 'rgba(70,52,30,.75)'; g.font = `400 ${2.2 * s}px "Lilita One"`; g.textAlign = 'center'; g.fillText('KETTENREAKTION', W / 2, oy + 4.6 * s); }
       if (game) {
         for (const e of game.enemies) if (e.alive) tank(ox + e.x * s, oy + e.y * s, s * e.r / 0.42, '#3a414a', e.dir, e.aim);
         game.players.forEach((p, i) => { if (p && p.alive) tank(ox + p.x * s, oy + p.y * s, s, col[i], p.dir, p.aim); });

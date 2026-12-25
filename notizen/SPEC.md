@@ -140,18 +140,9 @@ export function createRenderer(canvas) → {
 
 ### Bild
 
-Echtes 3D, Kamera schräg von oben (etwa 58° geneigt, wenig Perspektive), ganzes Feld plus Depots immer sichtbar.
-Panzer mit Wanne, Ketten, Turm und Rohr in einer filmischen Miniaturlandschaft. Vier Schauplätze:
-
-| act | Ort | Licht |
-|---|---|---|
-| 0 | Wüste: Sand, Sandstein und Beton, Palmen | späte Nachmittagssonne |
-| 1 | Hafen: nasser Asphalt, Container, Kräne | Nacht, Scheinwerferinseln, Nieselregen |
-| 2 | Schnee: Spuren im Schnee, Kiefern | kalter blauer Morgen |
-| 3 | Festung: Basalt, Stahl, Glutrinnen | roter Abend, zum Schluss fast Nacht |
-
-Spielerfarben: 0 Gelb `#ffcf33`, 1 Himbeer `#ff4d7d`, 2 Eisblau `#63d2ff`, 3 Flieder `#b795ff`. Feinde: Gunmetal
-`#2b3038` mit Leuchtband je Typ und eigener Silhouette. Freund und Feind erkennt man sofort.
+Gilt: `notizen/STIL.md`. Vier Schauplätze: Insel (Wiese im Sand, Meer), Hafen (heller Tag), Schneeland, Lavaburg.
+Glatte Flächen, runde Blöcke, Panzer mit Augen (Spieler freundlich, Feinde mit Brauen, Kuppel in der Typfarbe).
+Rot nur für Gefahr: Feindkreise und Feindgranaten. Getroffene Panzer hüpfen und verpuffen in etwa 0,5 s.
 
 ## js/audio.js
 
@@ -180,6 +171,17 @@ Beitreten im Lobby-Bildschirm: Feuertaste des jeweiligen Geräts.
 `createRemote({ onChange }) → { open() → Promise<{ code, url }>, close(), pads: [ null | { id, connected, input } ×4 ] }`
 Host-Peer-ID `kettenreaktion-<CODE>`, Code 5 Zeichen ohne 0/O/1/I. `pad.html#CODE` zeigt zwei Daumenflächen und den
 Minen-Knopf, sendet 30×/s Eingaben, bekommt `{ seat, color, lives, alive }` zurück und färbt sich entsprechend.
+
+## js/net.js (Mitspielen mit eigenem Bild)
+
+- Der Gastgeber rechnet, Mitspieler zeichnen. Beitritt über `index.html#raum-CODE` oder den Code (5 Zeichen).
+  Höchstens vier Geräte, Controller mitgezählt. Ist alles belegt, weicht eine KI.
+- Etwa 25 Stände je Sekunde über einen Kanal ohne Wiederholung, Ereignisse und Kacheln über den zuverlässigen Kanal.
+  Anzeige rund 90 ms hinter dem Gastgeber, der eigene Turm folgt sofort.
+- Gastgeber-Tab verdeckt: Die Simulation läuft weiter, solange Mitspieler verbunden sind.
+- Mitspieler weg: Die KI übernimmt, dieselbe Sitzung bekommt den Platz zurück. Wer während eines laufenden Spiels neu
+  dazukommt, schaut bis zur nächsten Aufstellung zu.
+- Alles Empfangene wird geprüft (Typ, Bereich, Größe, Rate) und nur als Text angezeigt.
 
 ## js/ui.js, js/main.js, index.html, css/style.css
 

@@ -9,6 +9,7 @@ export const DEVICES = {
   touch: 'touch',
   phone0: 'phone0', phone1: 'phone1', phone2: 'phone2', phone3: 'phone3',
   bot: 'bot',
+  own: 'own',       // Mitspieler am eigenen Gerät: was zuletzt benutzt wurde (Maus/WASD, Pfeile, Touch, Gamepad)
 };
 
 export const DEADZONE = 0.18;
@@ -119,6 +120,13 @@ function isCoarsePointer() {
   }
 }
 
+/** Beschriftung für einen Mitspieler mit eigenem Bild: kind 'phone' | 'pc', Platz 0..3. */
+export function viewLabels(kind, i) {
+  return kind === 'phone'
+    ? { name: `Handy ${i + 1}`, move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' }
+    : { name: `PC ${i + 1}`, move: 'WASD', aim: 'Maus', fire: 'Linke Taste', mine: 'Leertaste / rechte Taste' };
+}
+
 // ---------- Fabrik ----------
 
 /**
@@ -141,6 +149,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   let pauseHeld = false;
   let padsSeen = [];                               // Gamepad-Objekte in Reihenfolge
   let disposed = false;
+  let lastUsed = null;                             // für 'own': mouse | arrows | touch | pad0
 
   // Touch
   let touchEnabledFlag = touchEnabled === undefined ? (!!touchContainer && isCoarsePointer()) : !!touchEnabled;
@@ -172,6 +181,8 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     if (disposed) return;
     if (active && GAME_KEYS.has(e.code)) e.preventDefault();
     down.add(e.code);
+    if (/^(Arrow|Enter|NumpadEnter|ShiftRight)/.test(e.code)) lastUsed = 'arrows';
+    else if (GAME_KEYS.has(e.code) && (e.code === 'Space' || /^Key[WASD]$/.test(e.code))) lastUsed = 'mouse';
     if (lobby && !e.repeat) {
       const dev = FIRE_KEY_DEVICE[e.code];
       if (dev) emitJoin(dev);
@@ -192,6 +203,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   function onPointerDown(e) {
     if (disposed) return;
     if (e.pointerType === 'mouse') {
+      lastUsed = 'mouse';
       if (e.button === 0) mouse.left = true;
       if (e.button === 2) mouse.right = true;
       if (e.button === 0 && lobby && isJoinSurface(e.target)) emitJoin('mouse');
@@ -205,6 +217,8 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   }
   function onPointerMove(e) {
     if (e.pointerType === 'mouse') {
+      // bloßes Zittern soll den Pfeiltasten nicht das Zielen wegnehmen
+      if (mouse.known && Math.abs(e.clientX - mouse.x) + Math.abs(e.clientY - mouse.y) > 3) lastUsed = 'mouse';
       mouse.known = true;
       mouse.x = e.clientX;
       mouse.y = e.clientY;
@@ -287,6 +301,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
 
   function onTouchDown(e) {
     if (disposed || e.pointerType !== 'touch' || !touchVisible()) return;
+    lastUsed = 'touch';
     if (touch.mineEl && (e.target === touch.mineEl || touch.mineEl.contains(e.target))) {
       if (touch.mineId === null) touch.mineId = e.pointerId;
       drawTouch();
@@ -383,6 +398,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       const gp = padsSeen[i];
       if (!gp) { padStates[i] = null; continue; }
       const st = gamepadState(gp);
+      if (i === 0 && (st.mx || st.my || st.aim !== null || st.fire || st.mine)) lastUsed = 'pad0';
       padStates[i] = { mx: st.mx, my: st.my, aim: st.aim, autoAim: st.autoAim, fire: st.fire, mine: st.mine };
       if (st.pause) anyStart = true;
       const dev = 'pad' + i;
@@ -408,6 +424,14 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
 
   function read(deviceId, playerId) {
     switch (deviceId) {
+      case 'own': {
+        const use = lastUsed ?? (touchVisible() ? 'touch' : padStates[0] ? 'pad0' : 'mouse');
+        if (use !== 'arrows') return read(use, playerId);
+        // Pfeiltasten: WASD bleibt nutzbar, der Turm zielt selbst
+        const a = read('arrows', playerId), w = read('mouse', playerId);
+        const still = !a.mx && !a.my;
+        return { ...a, mx: still ? w.mx : a.mx, my: still ? w.my : a.my };
+      }
       case 'mouse': {
         const kb = {
           left: keyHeld('mouse', 'left'), right: keyHeld('mouse', 'right'),
@@ -460,11 +484,18 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       ijkl: { name: 'IJKL', move: 'I J K L', aim: 'Automatisch', fire: 'O', mine: 'U' },
       touch: { name: 'Touchscreen', move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' },
       bot: { name: 'Bot', move: 'KI', aim: 'KI', fire: 'KI', mine: 'KI' },
+      own: touchVisible()
+        ? { name: 'Dieses Gerät', move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' }
+        : { name: 'Dieses Gerät', move: 'WASD / Pfeiltasten', aim: 'Maus', fire: 'Linke Taste / Enter', mine: 'Leertaste / rechte Taste' },
     };
     for (let i = 0; i < 4; i++) {
       L['pad' + i] = { name: `Controller ${i + 1}`, move: 'Linker Stick', aim: 'Rechter Stick', fire: 'RT oder A', mine: 'LT oder B' };
       L['phone' + i] = { name: `Handy ${i + 1}`, move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' };
     }
+    // Mitspieler mit eigenem Bild heißen nach ihrem Gerät
+    const m = /^phone([0-3])$/.exec(deviceId || '');
+    const slot = m && remote?.pads?.[Number(m[1])];
+    if (slot?.view) return viewLabels(slot.kind, Number(m[1]));
     return { ...(L[deviceId] || { name: '', move: '', aim: '', fire: '', mine: '' }) };
   }
 

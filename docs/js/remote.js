@@ -1,5 +1,6 @@
-// Handys als Controller über PeerJS (Vermittlung über die öffentliche PeerJS-Cloud, nur wenn benutzt).
-// Host-Peer-ID: kettenreaktion-<CODE>. Eingaben kommen unzuverlässig (reliable:false), validiert.
+// Verbindungen über PeerJS (Vermittlung über die öffentliche PeerJS-Cloud, nur wenn benutzt).
+// Gastgeber: createRemote. Handys als Controller (pad.html) und Mitspieler mit eigenem Bild teilen sich vier Plätze.
+// Mitspieler: createLink. Gastgeber-Peer-ID: kettenreaktion-<CODE>. Alles Empfangene wird geprüft.
 
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ohne 0, O, 1, I
 export const CODE_LENGTH = 5;
@@ -11,12 +12,25 @@ const OPEN_TIMEOUT_MS = 12000;
 const PEER_PREFIX = 'kettenreaktion-';
 export const UNLIMITED = 99;
 const PEER_TRIES = 8;
+const MAX_IN_BYTES = 2048;              // größer schickt kein Mitspieler
+const MAX_HOST_BYTES = 20000;
+const MAX_MSGS_PER_SEC = 90;            // Eingaben kommen 30 Mal pro Sekunde
+const SNAP_CHANNEL = 101;               // feste Kanalnummer, beide Seiten legen ihn selbst an
+const SNAP_BACKLOG = 32 * 1024;         // staut sich mehr, fallen Stände weg (Ereignisse nie)
+const LINK_SILENCE_MS = 5000;
+const LINK_GIVE_UP_MS = 20000;
+const VIEW_PREFIX = 'ketten-view-';
 
 export const MSG = {
   noRtc: 'Handy-Steuerung ist hier nicht verfügbar, weil WebRTC blockiert ist. Öffne das Spiel in einem eigenen Browserfenster.',
   noBroker: 'Der Vermittlungsserver ist nicht erreichbar. Prüfe die Internetverbindung und versuche es noch einmal.',
   noLib: 'Die Verbindungsbibliothek konnte nicht geladen werden.',
   timeout: 'Der Vermittlungsserver antwortet nicht. Versuche es noch einmal.',
+  noRoom: 'Unter diesem Code ist kein Spiel offen. Prüfe den Code beim Gastgeber.',
+  full: 'Der Raum ist voll. Mehr als vier Geräte können nicht mitspielen.',
+  gone: 'Der Gastgeber hat das Spiel geschlossen.',
+  lost: 'Die Verbindung zum Gastgeber ist abgerissen.',
+  noJoinRtc: 'Mitspielen ist hier nicht möglich, weil WebRTC blockiert ist. Öffne das Spiel in einem eigenen Browserfenster.',
 };
 
 /** Zufälliger Code aus CODE_ALPHABET. rand liefert Zahlen in [0, 1). */
@@ -96,14 +110,48 @@ function loadPeerJs() {
   return peerJsPromise;
 }
 
+/** Höchstens max Nachrichten je Sekunde, der Rest fällt weg. */
+export function createRateLimiter(max = MAX_MSGS_PER_SEC, now = () => Date.now()) {
+  let start = -Infinity;
+  let count = 0;
+  return () => {
+    const t = now();
+    if (t - start >= 1000) { start = t; count = 0; }
+    return ++count <= max;
+  };
+}
+
+// Zu große Pakete verwerfen, bevor PeerJS sie auspackt
+function capSize(conn, max) {
+  const dc = conn.dataChannel;
+  const orig = dc?.onmessage;
+  if (!orig) return;
+  dc.onmessage = (e) => {
+    if ((e.data?.byteLength ?? e.data?.length ?? 0) > max) return;
+    orig.call(dc, e);
+  };
+}
+
+// Zweiter Kanal ohne Reihenfolge und ohne Wiederholung für die Spielstände. Geht das nicht, bleibt der Hauptkanal.
+function snapChannel(conn) {
+  try {
+    return conn.peerConnection.createDataChannel('snap', { negotiated: true, id: SNAP_CHANNEL, ordered: false, maxRetransmits: 0 });
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
- * createRemote({ onChange }) → { open, close, sendState, pads, code }
- * pads: 4 Plätze, je null oder { id, connected, input }. input ist die validierte Eingabe oder null.
+ * createRemote({ onChange, onMessage }) → { open, close, sendState, send, sendSnap, release, pads, code }
+ * pads: 4 Plätze, je null oder { id, connected, input, view, kind, session }. input ist die validierte Eingabe oder null.
+ * view: Mitspieler mit eigenem Bild (kind 'phone' | 'pc'). onMessage(slot, msg) bekommt deren übrige Bitten.
  * sendState(slot, { seat, color, lives, alive }) meldet dem Handy den Zustand (kommt alle 0.5 s wieder).
  */
-export function createRemote({ onChange = () => {} } = {}) {
-  const pads = [null, null, null, null];           // öffentlich: null | { id, connected, input }
+export function createRemote({ onChange = () => {}, onMessage = () => {} } = {}) {
+  const pads = [null, null, null, null];           // öffentlich: null | { id, connected, input, view, kind, session }
   const conns = [null, null, null, null];
+  const snaps = [null, null, null, null];          // Spielstand-Kanäle der Mitspieler
+  let sessions = 0;
   const lastSeen = [0, 0, 0, 0];
   const reservedAt = [0, 0, 0, 0];
   const states = [0, 1, 2, 3].map(() => normalizeState({}));
@@ -135,6 +183,9 @@ export function createRemote({ onChange = () => {} } = {}) {
     return -1;
   }
 
+  const joinUrl = (code) => new URL('index.html#raum-' + code, location.href);
+  const info = (code) => ({ code, url: new URL('pad.html#' + code, location.href), joinUrl: joinUrl(code) });
+
   function onConnection(conn) {
     if (closed) { safeClose(conn); return; }
     if (conn.open) attach(conn);
@@ -146,18 +197,32 @@ export function createRemote({ onChange = () => {} } = {}) {
     let i = slotOf(conn.peer);
     if (i < 0) {
       i = freeSlot();
-      if (i < 0) { safeClose(conn); return; }     // mehr als vier Handys: abweisen
+      if (i < 0) {                                  // mehr als vier Geräte: abweisen
+        if (conn.metadata?.view === true) {
+          try { conn.send({ t: 'full' }); } catch (_) { /* egal */ }
+          setTimeout(() => safeClose(conn), 500);
+        } else safeClose(conn);
+        return;
+      }
       pads[i] = { id: conn.peer, connected: false, input: null };
     }
     if (conns[i] && conns[i] !== conn) safeClose(conns[i]);
     conns[i] = conn;
+    const view = conn.metadata?.view === true;
+    pads[i].view = view;
+    pads[i].kind = view ? (conn.metadata.kind === 'phone' ? 'phone' : 'pc') : null;
+    pads[i].session = ++sessions;
+    snaps[i] = view ? snapChannel(conn) : null;
+    capSize(conn, MAX_IN_BYTES);
+    const allowed = createRateLimiter();
     reservedAt[i] = Date.now();
     lastSeen[i] = Date.now();
-    setConnected(i, true);
-    conn.on('data', (d) => onData(i, conn, d));
+    if (pads[i].connected) notify(); else setConnected(i, true);
+    conn.on('data', (d) => { if (allowed()) onData(i, conn, d); });
     const gone = () => {
       if (conns[i] !== conn) return;
       conns[i] = null;
+      snaps[i] = null;
       reservedAt[i] = Date.now();
       setConnected(i, false);
     };
@@ -169,7 +234,10 @@ export function createRemote({ onChange = () => {} } = {}) {
   function onData(i, conn, d) {
     if (closed || conns[i] !== conn || !pads[i]) return;
     const inp = validatePadMessage(d);
-    if (!inp) return;                              // unbekannte oder kaputte Nachricht: ignorieren
+    if (!inp) {                                    // unbekannte oder kaputte Nachricht: ignorieren
+      if (pads[i].view && d && typeof d === 'object' && typeof d.t === 'string') onMessage(i, d);
+      return;
+    }
     lastSeen[i] = Date.now();
     pads[i].input = inp;
     if (!pads[i].connected) setConnected(i, true);
@@ -254,7 +322,7 @@ export function createRemote({ onChange = () => {} } = {}) {
         });
         timers.push(setInterval(checkSilence, 500));
         timers.push(setInterval(heartbeat, STATE_EVERY_MS));
-        return { code, url: new URL('pad.html#' + code, location.href) };
+        return info(code);
       } catch (err) {
         lastErr = err;
         if (!err || !err.taken) throw err;
@@ -264,9 +332,9 @@ export function createRemote({ onChange = () => {} } = {}) {
   }
 
   return {
-    /** Öffnet die Host-Verbindung. Resolve mit { code, url }; reject mit deutscher Meldung. */
+    /** Öffnet die Host-Verbindung. Resolve mit { code, url (Controller), joinUrl (eigenes Bild) }. */
     open() {
-      if (peer && hostCode) return Promise.resolve({ code: hostCode, url: new URL('pad.html#' + hostCode, location.href) });
+      if (peer && hostCode) return Promise.resolve(info(hostCode));
       if (!opening) {
         closed = false;
         opening = doOpen().finally(() => { opening = null; });
@@ -279,8 +347,10 @@ export function createRemote({ onChange = () => {} } = {}) {
       for (const t of timers) { clearTimeout(t); clearInterval(t); }
       timers = [];
       for (let i = 0; i < SLOTS; i++) {
+        if (pads[i]?.view) this.send(i, { t: 'gone' });
         safeClose(conns[i]);
         conns[i] = null;
+        snaps[i] = null;
         pads[i] = null;
       }
       if (peer) { try { peer.destroy(); } catch (_) { /* ignore */ } }
@@ -294,7 +364,174 @@ export function createRemote({ onChange = () => {} } = {}) {
       states[slot] = normalizeState(state);
       sendTo(slot);
     },
+    /** Nachricht an einen Mitspieler, zuverlässig und in Reihenfolge. */
+    send(slot, msg) {
+      const c = conns[slot];
+      if (!c || !c.open || !pads[slot]?.view) return false;
+      try { c.send(msg); return true; } catch (_) { return false; }
+    },
+    /** Spielstand: unzuverlässig, bei Stau einfach auslassen. */
+    sendSnap(slot, msg) {
+      if (!conns[slot]?.open || !pads[slot]?.view) return false;
+      const ch = snaps[slot];
+      try {
+        if (ch && ch.readyState === 'open') {
+          if (ch.bufferedAmount > SNAP_BACKLOG) return false;
+          ch.send(JSON.stringify(msg));
+          return true;
+        }
+        if ((conns[slot].dataChannel?.bufferedAmount || 0) > SNAP_BACKLOG) return false;
+        conns[slot].send(msg);
+        return true;
+      } catch (_) { return false; }
+    },
+    /** Mitspieler geht: Platz sofort freigeben. */
+    release(slot) {
+      const c = conns[slot];
+      conns[slot] = null;
+      snaps[slot] = null;
+      pads[slot] = null;
+      safeClose(c);
+      notify();
+    },
     get pads() { return pads; },
     get code() { return hostCode; },
+  };
+}
+
+/* ---------- Mitspieler: Verbindung zum Gastgeber ---------- */
+function viewId() {
+  const make = () => VIEW_PREFIX + Array.from({ length: 12 }, () => CODE_ALPHABET[Math.floor(defaultRand() * CODE_ALPHABET.length)]).join('');
+  try {
+    let id = sessionStorage.getItem('kettenreaktion-view-id');
+    if (!id) sessionStorage.setItem('kettenreaktion-view-id', id = make());
+    return id;                                     // gleiche Nummer nach Neuladen: gleicher Platz
+  } catch (_) {
+    return make();
+  }
+}
+function forgetViewId() {
+  try { sessionStorage.removeItem('kettenreaktion-view-id'); } catch (_) { /* ohne Speicher */ }
+}
+
+/**
+ * createLink({ code, kind, onMessage, onStatus }) → { send(msg), close(), suspend() }
+ * close(): bewusst verlassen (Platz wird frei). suspend(): Seite geht zu, der Platz wartet auf die Rückkehr.
+ * onStatus('open') | ('lost') | ('error', deutsche Meldung). Nach 'error' ist die Verbindung zu.
+ * Spielstände und alle anderen Nachrichten landen ungeprüft bei onMessage.
+ */
+export function createLink({ code, kind, onMessage = () => {}, onStatus = () => {} }) {
+  let peer = null, conn = null, timer = null, retry = null;
+  let closed = false, everOpen = false, lastHost = 0, lostSince = Date.now(), misses = 0, taken = 0;
+
+  function fail(text) {
+    if (closed) return;
+    stop();
+    onStatus('error', text);
+  }
+  function stop() {
+    closed = true;
+    clearInterval(timer);
+    clearTimeout(retry);
+    try { peer?.destroy(); } catch (_) { /* ignore */ }
+    conn = null;
+  }
+  function drop(c) {
+    if (closed || conn !== c) return;
+    conn = null;
+    try { c.close(); } catch (_) { /* schon zu */ }
+    if (lostSince === null) { lostSince = Date.now(); onStatus('lost'); }
+    later(1000);
+  }
+  function later(ms) {
+    clearTimeout(retry);
+    if (!closed) retry = setTimeout(connect, ms);
+  }
+  function receive(d) {
+    if (closed || !d || typeof d !== 'object') return;
+    lastHost = Date.now();
+    if (d.t === 'gone') fail(MSG.gone);
+    else if (d.t === 'full') fail(MSG.full);
+    else onMessage(d);
+  }
+  function connect() {
+    if (closed || !peer || peer.destroyed) return;
+    if (peer.disconnected) { try { peer.reconnect(); } catch (_) { /* ignore */ } later(1500); return; }
+    let c;
+    try {
+      c = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json', metadata: { view: true, kind } });
+    } catch (_) { later(2000); return; }
+    conn = c;
+    lastHost = Date.now() + 3000;                  // Aufbau darf etwas dauern
+    c.on('open', () => {
+      if (closed || conn !== c) return;
+      everOpen = true;
+      lostSince = null;
+      lastHost = Date.now();
+      capSize(c, MAX_HOST_BYTES);
+      const ch = snapChannel(c);
+      if (ch) {
+        ch.onmessage = (e) => {
+          if (conn !== c || typeof e.data !== 'string' || e.data.length > MAX_HOST_BYTES) return;
+          let d;
+          try { d = JSON.parse(e.data); } catch (_) { return; }
+          receive(d);
+        };
+      }
+      onStatus('open');
+    });
+    c.on('data', (d) => { if (conn === c) receive(d); });
+    c.on('close', () => drop(c));
+    c.on('error', () => drop(c));
+  }
+  function startPeer(id) {
+    try { peer = new window.Peer(id); } catch (_) { fail(MSG.noJoinRtc); return; }
+    peer.on('open', () => { if (!conn) connect(); });
+    peer.on('error', (err) => {
+      const type = err && err.type;
+      if (closed) return;
+      if (type === 'unavailable-id') {
+        // Nach dem Neuladen hängt die alte Sitzung kurz nach: erst noch einmal dieselbe Nummer versuchen
+        try { peer.destroy(); } catch (_) { /* ignore */ }
+        if (++taken > 2) forgetViewId();
+        retry = setTimeout(() => startPeer(viewId()), 1500);
+      } else if (type === 'browser-incompatible') fail(MSG.noJoinRtc);
+      else if (type === 'peer-unavailable') {
+        conn = null;
+        if (!everOpen && ++misses >= 2) fail(MSG.noRoom);
+        else later(1500);
+      } else { conn = null; later(2500); }
+    });
+  }
+
+  (async () => {
+    if (typeof RTCPeerConnection !== 'function') { fail(MSG.noJoinRtc); return; }
+    try { await loadPeerJs(); } catch (err) { fail(err.message); return; }
+    if (closed) return;
+    startPeer(viewId());
+    timer = setInterval(() => {
+      if (conn && lostSince === null && Date.now() - lastHost > LINK_SILENCE_MS) drop(conn);
+      // Aufbau hängt: neu versuchen
+      else if (conn && lostSince !== null && Date.now() - lastHost > LINK_SILENCE_MS) { const c = conn; conn = null; try { c.close(); } catch (_) { /* ignore */ } later(500); }
+      if (lostSince !== null && Date.now() - lostSince > LINK_GIVE_UP_MS) fail(everOpen ? MSG.lost : misses ? MSG.noRoom : MSG.noBroker);
+    }, 500);
+  })();
+
+  return {
+    send(msg) {
+      if (closed || !conn?.open) return false;
+      try { conn.send(msg); return true; } catch (_) { return false; }
+    },
+    close() {
+      if (closed) return;
+      this.send({ t: 'bye' });
+      forgetViewId();
+      closed = true;
+      clearInterval(timer);
+      clearTimeout(retry);
+      const p = peer;
+      setTimeout(() => { try { p?.destroy(); } catch (_) { /* ignore */ } }, 300);
+    },
+    suspend() { if (!closed) stop(); },
   };
 }

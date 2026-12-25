@@ -1,8 +1,9 @@
 // DOM-Oberfläche über dem Canvas. Hält keinen Spielzustand, main.js gibt alles herein.
 import { drawQR } from './qr.js';
+import { CODE_LENGTH } from './remote.js';
 
 export const NAMES = ['Gelb', 'Himbeer', 'Eisblau', 'Flieder'];
-export const COLORS = ['#ffcf33', '#ff4d7d', '#63d2ff', '#b795ff'];
+export const COLORS = ['#ffc91f', '#ff4fa3', '#2fb4ff', '#a56bff'];
 
 export const ENEMY_NOTES = {
   P: ['Bunker', 'Unten ist er unverwundbar. Schieß erst, wenn er ausgefahren ist.'],
@@ -38,13 +39,15 @@ const el = (tag, cls, text) => {
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const range = (p, a, b) => clamp((p - a) / (b - a), 0, 1);
 const easeOutCubic = (t) => 1 - (1 - t) ** 3;
+// federt kurz über das Ziel hinaus
+const easeOutBack = (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
 const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
 // Fenster je Erzählschritt: [erscheint ab, weg bis] in Scroll-Fortschritt p
 const BEATS = [[-0.1, 0.31], [0.34, 0.63], [0.67, 0.965]];
 
 export function createUI(on) {
-  const sections = Object.fromEntries(['intro', 'lobby', 'hud', 'briefing', 'cleared', 'end', 'pause', 'remote'].map((id) => [id, $(`#${id}`)]));
+  const sections = Object.fromEntries(['intro', 'lobby', 'hud', 'briefing', 'cleared', 'end', 'pause', 'remote', 'join'].map((id) => [id, $(`#${id}`)]));
   const beats = [...document.querySelectorAll('.beat')];
   const hint = $('.scrollhint');
 
@@ -94,7 +97,8 @@ export function createUI(on) {
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-label', v === Infinity ? 'unendlich viele Leben' : `${v} Leben`);
-    b.append(v === Infinity ? el('b', '', '∞') : icon('i-tank'), el('span', '', v === Infinity ? 'endlos' : String(v)));
+    b.style.setProperty('--i', String(Math.min(v, 11) - 1));
+    b.append(v === Infinity ? icon('i-inf') : icon('i-tank'), el('span', '', v === Infinity ? 'endlos' : String(v)));
     b.addEventListener('click', () => on.lives(v));
     lifeRow.append(b);
     return b;
@@ -115,6 +119,9 @@ export function createUI(on) {
   $('#ff').addEventListener('click', on.friendlyFire);
   $('#sound').addEventListener('click', on.sound);
   $('#phones').addEventListener('click', on.phones);
+  // Wer bei einem Gastgeber mitspielt, trennt über denselben Knopf wieder
+  let isClient = false;
+  $('#join-open').addEventListener('click', () => (isClient ? on.joinLeave?.() : on.joinOpen?.()));
   $('#rewatch').addEventListener('click', on.rewatch);
 
   const seatButton = (label, key, fn, cls = 'btn') => {
@@ -130,7 +137,9 @@ export function createUI(on) {
     const seat = m.seats[i];
     const choosing = m.choosing === i;
     const info = seat && m.labels(seat.device);
-    const sig = JSON.stringify([seat, choosing, info, choosing && m.options, m.touchOnly]);
+    // als Gast lässt sich nur der eigene Platz verlassen
+    const locked = !!m.client && m.seat !== i;
+    const sig = JSON.stringify([seat, choosing, info, choosing && m.options, m.touchOnly, !!m.client, locked]);
     if (s.dataset.sig === sig) return;
     s.dataset.sig = sig;
     const focusKey = s.contains(document.activeElement) ? document.activeElement.dataset.key : null;
@@ -145,12 +154,13 @@ export function createUI(on) {
     keys.textContent = !seat ? ''
       : seat.device === 'bot' ? 'Weicht aus und schießt selbst.'
       : [`${info.move}: fahren`, `${info.fire}: schießen`, `${info.mine}: Mine`].join(', ');
-    how.textContent = seat || choosing ? '' : m.touchOnly ? 'Gerät wählen und losfahren' : 'Feuertaste drücken';
+    how.textContent = seat || choosing || m.client ? '' : m.touchOnly ? 'Gerät wählen und losfahren' : 'Feuertaste drücken';
     dev.hidden = keys.hidden = !seat;
     how.hidden = !how.textContent;
     choices.hidden = !choosing;
-    actions.hidden = choosing;
-    if (seat) {
+    actions.hidden = choosing || locked;
+    s.classList.toggle('me', !!m.client && m.seat === i);
+    if (locked) { /* keine Knöpfe */ } else if (seat) {
       actions.append(seatButton(seat.device === 'bot' ? 'KI rausnehmen' : 'Platz verlassen', 'leave', () => on.leave(i)));
     } else {
       actions.append(
@@ -185,9 +195,18 @@ export function createUI(on) {
     setText($('.mission-name'), m.mission.name);
     $('.step-prev').disabled = m.missionIndex <= 0;
     $('.step-next').disabled = m.missionIndex >= m.reached;
+    isClient = !!m.client;
+    if (isClient) {
+      for (const b of lifeBtns) { b.disabled = true; b.tabIndex = -1; }
+      $('.step-prev').disabled = $('.step-next').disabled = true;
+    } else for (const b of lifeBtns) b.disabled = false;
+    $('#phones').hidden = $('#rewatch').hidden = $('#ff').hidden = isClient;
+    setText($('#join-open'), isClient ? 'Verbindung trennen' : 'Mit Code mitspielen');
     const humans = m.seats.filter((s) => s && s.device !== 'bot').length;
-    $('#kickoff').disabled = !humans;
-    setText($('.why'), humans ? '' : m.seats.some(Boolean)
+    $('#kickoff').disabled = isClient || !humans;
+    setText($('.why'), isClient
+      ? (NAMES[m.seat] ? `Du bist Platz ${m.seat + 1}, ${NAMES[m.seat]}. Der Gastgeber startet gleich.` : 'Der Gastgeber startet')
+      : humans ? '' : m.seats.some(Boolean)
       ? 'Nur KI aufgestellt. Mindestens ein Mensch muss mitfahren.'
       : 'Noch kein Platz besetzt.');
     const ff = $('#ff');
@@ -203,11 +222,15 @@ export function createUI(on) {
   const plates = [0, 1, 2, 3].map((i) => {
     const p = el('div', 'plate');
     p.dataset.i = i;
-    p.innerHTML = `<div class="plate-top"><span class="plate-num"></span><span class="plate-name">${NAMES[i]}</span></div>
-      <div class="plate-lives" aria-hidden="true"></div>
-      <div class="plate-ammo" aria-hidden="true"></div>
-      <p class="plate-state"></p>`;
-    $('.plate-ammo', p).append(...[0, 1, 2, 3].map(() => icon('i-shell')), el('b'), el('b'));
+    p.setAttribute('role', 'group');
+    p.innerHTML = `<div class="plate-badge"><span class="plate-num"></span></div>
+      <div class="plate-side"><span class="visually-hidden">${NAMES[i]}</span>
+        <div class="plate-shells" aria-hidden="true"></div>
+        <div class="plate-mines" aria-hidden="true"><b></b><b></b></div>
+        <p class="plate-state"></p>
+      </div>`;
+    $('.plate-badge', p).append(icon('i-tank'));
+    $('.plate-shells', p).append(...[0, 1, 2, 3].map(() => icon('i-shell')));
     corners.append(p);
     return p;
   });
@@ -217,6 +240,9 @@ export function createUI(on) {
     setText($('.hud-mission b'), missionName(game.missionIndex));
     setText($('.hud-mission span'), mission.name);
     const vw = innerWidth, vh = innerHeight;
+    // Wird mit den Daumen gespielt, bleiben die unteren Ecken frei: alle Tafeln stehen oben
+    const touch = !$('#touch').hidden;
+    $('.turn-hint').hidden = !(touch && vh > vw);
     plates.forEach((node, i) => {
       const p = game.players[i];
       node.hidden = !p;
@@ -224,18 +250,29 @@ export function createUI(on) {
       const endless = !Number.isFinite(p.lives);
       const inFlight = game.shells.reduce((n, b) => n + (b.owner.kind === 'p' && b.owner.id === i ? 1 : 0), 0);
       const respawning = !p.alive && !p.out;
-      const sig = `${p.lives}|${p.maxLives}|${inFlight}|${p.minesLeft}|${p.out}|${respawning ? Math.ceil(p.respawnT) : ''}`;
+      const sig = `${p.lives}|${inFlight}|${p.minesLeft}|${p.out}|${respawning ? Math.ceil(p.respawnT) : ''}`;
       if (node.dataset.sig !== sig) {
         node.dataset.sig = sig;
         node.classList.toggle('out', p.out);
         node.classList.toggle('down', p.out || respawning);
-        $('.plate-num', node).textContent = endless ? '∞' : String(Math.max(0, p.lives));
-        const dots = $('.plate-lives', node);
-        dots.replaceChildren(...Array.from({ length: endless ? 0 : p.maxLives }, (_, k) => icon('i-tank', k < p.lives ? '' : 'gone')));
-        node.querySelectorAll('.plate-ammo .i-shell').forEach((d, k) => d.classList.toggle('gone', k >= 4 - inFlight));
-        node.querySelectorAll('.plate-ammo b').forEach((d, k) => d.classList.toggle('gone', k >= p.minesLeft));
+        const num = $('.plate-num', node);
+        if (endless) num.replaceChildren(icon('i-inf'));
+        else num.textContent = String(Math.max(0, p.lives));
+        node.querySelectorAll('.plate-shells svg').forEach((d, k) => d.classList.toggle('gone', k >= 4 - inFlight));
+        node.querySelectorAll('.plate-mines b').forEach((d, k) => d.classList.toggle('gone', k >= p.minesLeft));
         $('.plate-state', node).textContent = p.out ? 'Raus' : respawning ? `Zurück in ${Math.ceil(p.respawnT)}` : '';
         node.setAttribute('aria-label', `${NAMES[i]}: ${endless ? 'unendlich' : p.lives} Leben, ${4 - inFlight} Granaten, ${p.minesLeft} Minen`);
+      }
+      if (touch) {
+        const w = node.offsetWidth, m = 6;
+        const right = i % 2, inner = i > 1;
+        const portrait = vh > vw;
+        const step = w + 6;
+        const x = portrait ? vw / 2 + ([-2, 1, -1, 0][i]) * step + 3
+          : right ? vw - w - m - (inner ? step : 0) : m + (inner ? step : 0);
+        const y = portrait ? $('.hud-mission').offsetHeight + 18 : m;
+        node.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+        return;
       }
       // Neben das Depot, nach außen, immer im Bild
       const a = renderer.cornerScreen(i) || { x: i % 2 ? vw : 0, y: i > 1 ? vh : 0 };
@@ -272,16 +309,18 @@ export function createUI(on) {
     const vis = t >= 0 && t < 2.6;
     node.hidden = !vis;
     if (!vis) return;
-    const inn = reduced ? 1 : easeOutCubic(range(t, 0, 0.35));
-    const out = reduced ? 0 : range(t, 2.2, 2.6);
-    node.style.opacity = String(inn * (1 - out));
-    $('.briefing-num').style.transform = reduced ? 'none' : `scale(${1 + (1 - inn) * 0.35}) translateY(${-out * 30}px)`;
+    const inn = reduced ? 1 : range(t, 0, 0.4);
+    const out = reduced ? 0 : range(t, 2.25, 2.6);
+    node.style.opacity = String(Math.min(1, inn * 2.5) * (1 - out));
+    // Banner fällt von oben herein und federt nach
+    $('.banner', node).style.transform = reduced ? 'none' : `translateY(${(easeOutBack(inn) - 1) * 45 - out * 6}vh)`;
   }
 
   function scoreItem(i, big, small) {
     const li = el('li');
     li.style.setProperty('--c', COLORS[i]);
-    li.append(el('b', '', String(big)), `${NAMES[i]}${small ? ` ${small}` : ''}`);
+    li.style.setProperty('--i', String(i));
+    li.append(el('b', '', String(big)), el('span', '', `${NAMES[i]}${small ? ` ${small}` : ''}`));
     return li;
   }
   function cleared(data) {
@@ -298,12 +337,22 @@ export function createUI(on) {
     setText($('#end-title'), win ? 'Der Koloss steht still' : 'Alle Panzer verloren');
     setText($('.end-sub'), win ? 'Alle 20 Einsätze geschafft. Die Eiserne Kolonne ist gestoppt.'
       : `Ihr seid bis ${data.label} gekommen: ${data.name}`);
+    const most = Math.max(1, ...data.rows.map((r) => r.kills));
     $('.results tbody').replaceChildren(...data.rows.map((r) => {
       const tr = el('tr');
       const th = el('th', '', NAMES[r.i]);
       th.scope = 'row';
-      th.style.setProperty('--c', COLORS[r.i]);
-      tr.append(th, el('td', '', String(r.kills)), el('td', '', String(r.deaths)));
+      tr.style.setProperty('--c', COLORS[r.i]);
+      tr.style.setProperty('--h', String(r.kills / most)); // Höhe der Säule
+      tr.style.setProperty('--i', String(r.i));
+      tr.setAttribute('role', 'row');
+      th.setAttribute('role', 'rowheader');
+      const cells = [r.kills, r.deaths].map((n) => {
+        const td = el('td', '', String(n));
+        td.setAttribute('role', 'cell');
+        return td;
+      });
+      tr.append(th, ...cells);
       return tr;
     }));
     setText($('#again'), win ? 'Nochmal ab Einsatz 1' : `Nochmal ab ${data.label}`);
@@ -315,16 +364,17 @@ export function createUI(on) {
   /* ---------- Pause ---------- */
   function pause(data) {
     if (!data) return show('pause', false);
+    $('#pause-note').hidden = !data.client;
     setText($('#p-sfx'), `Geräusche ${data.sfx ? 'an' : 'aus'}`);
     $('#p-sfx').setAttribute('aria-pressed', String(data.sfx));
     setText($('#p-music'), `Musik ${data.music ? 'an' : 'aus'}`);
     $('#p-music').setAttribute('aria-pressed', String(data.music));
     $('.keys tbody').replaceChildren(...data.seats.map(({ i, label, bot }) => {
       const tr = el('tr');
-      const th = el('th', '', `${i + 1} ${NAMES[i]}`);
+      const th = el('th');
       th.scope = 'row';
       th.style.setProperty('--c', COLORS[i]);
-      th.append(el('small', '', bot ? 'KI' : label.name));
+      th.append(el('span', 'chip', `${i + 1} ${NAMES[i]}`), el('small', '', bot ? 'KI' : label.name));
       tr.append(th);
       for (const k of ['move', 'aim', 'fire', 'mine']) tr.append(el('td', '', bot ? (k === 'move' ? 'fährt selbst' : '') : label[k]));
       return tr;
@@ -337,29 +387,128 @@ export function createUI(on) {
   $('#p-sfx').addEventListener('click', on.sfx);
   $('#p-music').addEventListener('click', on.music);
 
-  /* ---------- Handys ---------- */
+  /* ---------- Handy oder PC verbinden (Gastgeber) ---------- */
+  const qrInto = (canvas, url) => {
+    try { drawQR(canvas, url); canvas.hidden = false; } catch { canvas.hidden = true; }
+  };
+  const padToggle = $('#remote-padtoggle'), padBox = $('#remote-padbox'), copy = $('#remote-copy');
+  const showPadBox = (yes) => { padBox.hidden = !yes; padToggle.setAttribute('aria-expanded', String(yes)); };
+  padToggle.addEventListener('click', () => showPadBox(padBox.hidden));
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('.remote-body').dataset.url);
+      copy.textContent = 'Link kopiert';
+    } catch {
+      // ohne Zwischenablage: Adresse markieren
+      getSelection().selectAllChildren($('.remote-url'));
+      copy.textContent = 'Bitte von Hand kopieren';
+    }
+  });
+
+  // Namen kommen von fremden Geräten: nur als Text einsetzen
+  function deviceItem(d, k) {
+    const p = typeof d === 'number' ? { slot: d } : d;
+    const seat = Number.isInteger(p.seat) && NAMES[p.seat] ? p.seat : null;
+    const own = !!p.view && p.view !== 'pad'; // eigenes Bild oder nur Controller
+    const name = String(p.name || `${own ? 'Gerät' : 'Handy'} ${(p.slot ?? k) + 1}`).slice(0, 24);
+    const li = el('li');
+    if (seat != null) li.style.setProperty('--c', COLORS[seat]);
+    li.append(el('b', '', name), el('span', '', `${own ? 'eigenes Bild' : 'nur Controller'}${seat != null ? `, Platz ${seat + 1} ${NAMES[seat]}` : ', noch ohne Platz'}`));
+    return li;
+  }
+
   function remote(data) {
-    if (!data) return show('remote', false);
+    if (!data) { showPadBox(false); return show('remote', false); }
     const body = $('.remote-body');
-    setText($('.remote-status'), data.error ? `${data.error} Spielt stattdessen mit Tastatur, Maus oder Gamepad an diesem Rechner, oder prüft die Internetverbindung und versucht es noch einmal.`
+    const status = $('.remote-status');
+    setText(status, data.error ? `Die Verbindung klappt nicht: ${data.error} Prüft die Internetverbindung und versucht es noch einmal, oder spielt an diesem Gerät.`
       : data.url ? '' : 'Verbindung wird aufgebaut …');
-    body.hidden = !data.url;
-    if (data.url) {
+    status.classList.toggle('bad', !!data.error);
+    body.hidden = !data.url || !!data.error;
+    if (!body.hidden) {
       if (body.dataset.url !== data.url) {
         body.dataset.url = data.url;
-        try { drawQR($('.qr'), data.url); $('.qr').hidden = false; } catch { $('.qr').hidden = true; }
+        qrInto($('.qr'), data.url);
         setText($('.remote-url'), data.url);
-        setText($('.remote-code'), data.code);
+        copy.textContent = 'Link kopieren';
       }
-      const list = data.pads.map((i) => `Handy ${i + 1}`);
-      setText($('.remote-pads'), list.length ? `Verbunden: ${list.join(', ')}. Feuertaste am Handy drücken, um einen Platz zu nehmen.` : 'Noch kein Handy verbunden.');
+      setText($('.remote-code'), data.code || '');
+      $('.remote-alt').hidden = !data.padUrl;
+      if (data.padUrl && body.dataset.pad !== data.padUrl) {
+        body.dataset.pad = data.padUrl;
+        qrInto($('.qr-pad'), data.padUrl);
+        setText($('.remote-padurl'), data.padUrl);
+      }
+      const list = $('.remote-pads');
+      const sig = JSON.stringify(data.pads || []);
+      if (list.dataset.sig !== sig) {
+        list.dataset.sig = sig;
+        list.replaceChildren(...(data.pads?.length ? data.pads.map(deviceItem) : [el('li', 'none', 'Noch kein Gerät verbunden.')]));
+      }
     }
     return show('remote', true);
   }
   $('#remote-close').addEventListener('click', on.remoteClose);
 
+  /* ---------- Mit Code mitspielen (Gast) ---------- */
+  const joinForm = $('.join-form'), joinCode = $('#join-code');
+  joinCode.maxLength = CODE_LENGTH;
+  joinCode.addEventListener('input', () => { joinCode.value = joinCode.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+  joinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = joinCode.value.trim().toUpperCase();
+    if (code.length < joinCode.maxLength) {
+      setText($('.join-text'), `Der Code hat ${joinCode.maxLength} Zeichen.`);
+      joinCode.focus();
+      return;
+    }
+    on.join?.(code);
+  });
+  $('#join-again').addEventListener('click', () => on.joinOpen?.());
+  $('#join-leave').addEventListener('click', () => on.joinLeave?.());
+  let joinState = null;
+
+  function join(data) {
+    if (!data) { joinState = null; return show('join', false); }
+    const { state } = data;
+    const changed = state !== joinState;
+    joinState = state;
+    const seat = state === 'waiting' && Number.isInteger(data.seat) && NAMES[data.seat] ? data.seat : null;
+    joinForm.hidden = state !== 'enter';
+    $('#join-again').hidden = state !== 'error';
+    setText($('#join-leave'), state === 'waiting' ? 'Verlassen' : state === 'connecting' ? 'Abbrechen' : 'Zurück');
+    const text = $('.join-text');
+    text.className = `join-text ${state}`;
+    if (seat != null) text.style.setProperty('--c', COLORS[seat]);
+    else text.style.removeProperty('--c');
+    if (state === 'enter') {
+      if (changed) joinCode.value = data.code || '';
+      if (changed || data.error) setText(text, data.error || '');
+    } else {
+      setText(text, state === 'connecting' ? 'Verbindung zum Gastgeber wird aufgebaut …'
+        : state === 'waiting' ? (seat != null ? `Du bist Platz ${seat + 1}, ${NAMES[seat]}. Der Gastgeber startet gleich.`
+          : data.hostSeats?.every(Boolean) ? 'Alle vier Plätze sind besetzt. Sobald einer frei wird, bist du dran.'
+          : 'Du bist verbunden. Der Gastgeber startet gleich.')
+        : String(data.error || 'Das hat nicht geklappt. Prüfe den Code und die Internetverbindung.'));
+    }
+    // Plätze beim Gastgeber
+    const seatsNow = state === 'waiting' && Array.isArray(data.hostSeats) ? data.hostSeats : [];
+    $('.join-seats').replaceChildren(...seatsNow.slice(0, 4).map((s, i) => {
+      const li = el('li', `${s ? 'taken' : ''}${i === seat ? ' me' : ''}`, String(i + 1));
+      li.style.setProperty('--c', COLORS[i]);
+      li.setAttribute('aria-label', `Platz ${i + 1} ${NAMES[i]}: ${i === seat ? 'du' : s ? 'besetzt' : 'frei'}`);
+      return li;
+    }));
+    const opened = show('join', true);
+    if (changed) {
+      const target = state === 'enter' ? joinCode : state === 'error' ? $('#join-again') : $('#join-leave');
+      target.focus({ preventScroll: true });
+    }
+    return opened;
+  }
+
   return {
-    show, intro, lobby, hud, briefing, briefingFrame, cleared, end, pause, remote,
+    show, intro, lobby, hud, briefing, briefingFrame, cleared, end, pause, remote, join,
     fatal(text) { const f = $('#fatal'); f.textContent = text; f.hidden = false; },
   };
 }

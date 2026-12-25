@@ -7,14 +7,14 @@ const c = h => new THREE.Color(h);
 
 // az: 0 = von rechts, 90 = von unten/Kamera, 180 = von links
 export const MOODS = [
-  { key: '#ffd09a', kI: 3.0, az: 152, el: 34, fill: '#8fb4ff', fI: 0.45, sky: '#a9c4ee', gnd: '#b07a46', hI: 0.85, top: '#4f86c4', hor: '#ffd9a6', sun: '#ffcf8a', exp: 1.0, fog: '#e2ae74', fd: 0.0042, pool: '#ffd9a0', pI: 0, env: 0.5, stars: 0 },
-  { key: '#b9d2ff', kI: 1.5, az: 120, el: 52, fill: '#ff9b52', fI: 0.35, sky: '#6b8fd0', gnd: '#242a36', hI: 1.0, top: '#030916', hor: '#1d3a63', sun: '#90b0e0', exp: 1.18, fog: '#14243c', fd: 0.006, pool: '#ffd7a0', pI: 2.6, env: 0.75, stars: 0.6 },
-  { key: '#ffe4c4', kI: 2.3, az: 205, el: 30, fill: '#7fa8ff', fI: 0.55, sky: '#9cc0ff', gnd: '#8292b4', hI: 0.85, top: '#2f5c9c', hor: '#c9def6', sun: '#ffe0b0', exp: 0.93, fog: '#b4cbea', fd: 0.0055, pool: '#bcd8ff', pI: 0, env: 0.5, stars: 0 },
-  { key: '#ffd2a8', kI: 2.5, az: 190, el: 34, fill: '#7f8fe0', fI: 0.8, sky: '#8f9ad0', gnd: '#34303f', hI: 1.0, top: '#190c22', hor: '#c2442a', sun: '#ff7a3a', exp: 1.12, fog: '#1d1a28', fd: 0.006, pool: '#ffc48a', pI: 0.9, env: 0.65, stars: 0.25 },
+  { key: '#fff0cc', kI: 2.9, az: 150, el: 48, fill: '#bfe4ff', fI: 0.5, sky: '#cfeaff', gnd: '#ffdc9a', hI: 1.35, top: '#2fa8ec', hor: '#c8f0ff', sun: '#fff2c0', exp: 1.0, fog: '#d8f1ff', fd: 0.0036, pool: '#fff', pI: 0, env: 0.5, stars: 0 },
+  { key: '#fff4dc', kI: 2.9, az: 135, el: 50, fill: '#a8e4ff', fI: 0.5, sky: '#cdf0ff', gnd: '#a8dcd0', hI: 1.35, top: '#25a5ee', hor: '#d2f5ff', sun: '#fff6d0', exp: 1.0, fog: '#d4f4ff', fd: 0.0034, pool: '#fff', pI: 0, env: 0.5, stars: 0 },
+  { key: '#fff2e0', kI: 2.8, az: 205, el: 44, fill: '#a9c8ff', fI: 0.5, sky: '#e4f0ff', gnd: '#cfdff8', hI: 1.55, top: '#5fb4f5', hor: '#e6f5ff', sun: '#fff0d0', exp: 0.96, fog: '#e2f1ff', fd: 0.0045, pool: '#fff', pI: 0, env: 0.45, stars: 0 },
+  { key: '#ffe0b8', kI: 2.7, az: 170, el: 46, fill: '#a99cff', fI: 0.8, sky: '#b4b8ff', gnd: '#7a6ac0', hI: 1.3, top: '#3b2f8a', hor: '#ff9f6a', sun: '#ffd08a', exp: 1.02, fog: '#5a4fa0', fd: 0.004, pool: '#ffd9a0', pI: 0.4, env: 0.5, stars: 0.5 },
 ];
-// Vorspann: Dämmerung über den Dünen
-export const DUSK = { ...MOODS[0], key: '#ff9a55', kI: 3.2, az: 196, el: 14, fill: '#6a78d0', fI: 0.6, sky: '#7b78b8', gnd: '#8a4a30', hI: 0.8, top: '#1b2452', hor: '#ff8a4a', sun: '#ffb060', exp: 1.02, fog: '#a85a48', fd: 0.0062, env: 0.35, stars: 0.35 };
-const FINAL = { ...MOODS[3], key: '#ffb48c', kI: 2.2, el: 28, fill: '#5f7cf0', fI: 0.9, sky: '#7a84c4', gnd: '#322a3a', hI: 0.95, top: '#06040c', hor: '#6a1a18', fog: '#171420', pI: 1.2, exp: 1.12, stars: 0.7 };
+// Vorspann: früher Abend, warm und freundlich
+export const DUSK = { ...MOODS[0], key: '#ffc98a', kI: 3.0, az: 196, el: 22, fill: '#a8a4ff', fI: 0.6, sky: '#c8c4ff', gnd: '#ffb878', hI: 1.1, top: '#5b7ff0', hor: '#ffd0a0', sun: '#ffe0a0', fog: '#ffd9b8', fd: 0.0045 };
+const FINAL = { ...MOODS[3], key: '#ffd0a8', top: '#2a2270', hor: '#ff8658', fog: '#4c4292', stars: 0.8 };
 
 const NUM = ['kI', 'az', 'el', 'fI', 'hI', 'exp', 'fd', 'pI', 'env', 'stars'], COL = ['key', 'fill', 'sky', 'gnd', 'top', 'hor', 'sun', 'fog', 'pool'];
 const parse = m => ({ ...Object.fromEntries(NUM.map(k => [k, m[k]])), ...Object.fromEntries(COL.map(k => [k, c(m[k])])) });

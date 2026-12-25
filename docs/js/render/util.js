@@ -3,10 +3,10 @@ import * as THREE from 'three';
 
 export const W = 26, H = 15, HW = 13, HH = 7.5;
 export const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-export const PLAYER_COLORS = ['#ffcf33', '#ff4d7d', '#63d2ff', '#b795ff'];
+export const PLAYER_COLORS = ['#ffc91f', '#ff4fa3', '#2fb4ff', '#a56bff'];
 export const BAND_COLORS = {
-  bunker: '#ff6a00', spaeher: '#6dff2a', kreuzer: '#00f5c4', ramme: '#ff1c14', querschlaeger: '#2f5cff',
-  schild: '#ffffff', salve: '#ff14d8', nebler: '#d99a4e', koloss: '#8a2bff',
+  bunker: '#ff9a2e', spaeher: '#86d92a', kreuzer: '#1fd0b0', ramme: '#ff7043', querschlaeger: '#4a74ff',
+  schild: '#f4f6ff', salve: '#e05ad8', nebler: '#c9a27a', koloss: '#7d45f0',
 };
 // Gefahr: Feindgeschosse und Feindkreise, keine Spielerfarbe liegt in der Nähe
 export const DANGER = '#ff2a12';
