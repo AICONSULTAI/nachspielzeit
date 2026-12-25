@@ -47,7 +47,7 @@ const setText = (node, text) => { if (node.textContent !== text) node.textConten
 const livesText = (n) => (Number.isFinite(n) ? String(Math.max(0, n)) : '∞');
 
 export function createUI(on) {
-  const sections = Object.fromEntries(['lobby', 'hud', 'briefing', 'ready', 'cleared', 'failed', 'end', 'pause', 'remote', 'join'].map((id) => [id, $(`#${id}`)]));
+  const sections = Object.fromEntries(['home', 'lobby', 'hud', 'briefing', 'ready', 'cleared', 'failed', 'end', 'pause', 'remote', 'join'].map((id) => [id, $(`#${id}`)]));
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   const show = (id, yes) => {
@@ -93,6 +93,11 @@ export function createUI(on) {
     lifeBtns[n].focus();
     on.lives(lifeValues[n]);
   });
+  // am Handy: dieselbe Wahl als schmaler Wähler
+  let livesNow = 3;
+  for (const [sel, d] of [['.life-less', -1], ['.life-more', 1]]) {
+    $(sel).addEventListener('click', () => on.lives(lifeValues[clamp(lifeValues.indexOf(livesNow) + d, 0, lifeValues.length - 1)]));
+  }
   // Start-Einsatz: gedrückt halten zählt weiter, immer schneller
   let holdTimer = 0, held = false;
   const stopHold = () => { clearTimeout(holdTimer); holdTimer = 0; };
@@ -122,6 +127,12 @@ export function createUI(on) {
   $('#ff').addEventListener('click', on.friendlyFire);
   $('#sound').addEventListener('click', on.sound);
   $('#phones').addEventListener('click', on.phones);
+  $('#qr-open').addEventListener('click', on.phones);
+  $('#share').addEventListener('click', on.share);
+  $('#home-open').addEventListener('click', on.homeOpen);
+  $('#home-join').addEventListener('click', () => on.joinOpen());
+  $('#home-solo').addEventListener('click', on.homeSolo);
+  $('#home-back').addEventListener('click', on.homeBack);
   // Wer bei einem Gastgeber mitspielt, trennt über denselben Knopf wieder
   let isClient = false;
   $('#join-open').addEventListener('click', () => (isClient ? on.joinLeave?.() : on.joinOpen?.()));
@@ -141,7 +152,8 @@ export function createUI(on) {
     const info = seat && m.labels(seat.device);
     // als Gast lässt sich nur der eigene Platz verlassen
     const locked = !!m.client && m.seat !== i;
-    const sig = JSON.stringify([seat, choosing, info, choosing && m.options, m.touchOnly, !!m.client, locked]);
+    const mine = m.client ? m.seat === i : m.phone && seat?.device === 'touch';
+    const sig = JSON.stringify([seat, choosing, info, choosing && m.options, m.touchOnly, !!m.client, locked, m.phone, mine]);
     if (s.dataset.sig === sig) return;
     s.dataset.sig = sig;
     const focusKey = s.contains(document.activeElement) ? document.activeElement.dataset.key : null;
@@ -151,16 +163,19 @@ export function createUI(on) {
     const actions = $('.seat-actions', s), choices = $('.choices', s);
     actions.replaceChildren();
     choices.replaceChildren();
-    dev.textContent = seat ? (seat.device === 'bot' ? 'KI fährt mit' : info.name)
-      : m.client || choosing ? 'Noch frei' : m.touchOnly ? 'Frei: Gerät wählen' : 'Frei: Feuertaste drücken';
+    dev.textContent = seat ? (mine ? 'Du' : seat.device === 'bot' ? 'KI fährt mit' : info.name)
+      : m.client || choosing || m.phone ? 'Noch frei' : m.touchOnly ? 'Frei: Gerät wählen' : 'Frei: Feuertaste drücken';
+    if (seat?.ready) dev.append(' ', el('span', 'ready-mark', 'bereit'));
     keys.textContent = !seat ? ''
       : seat.device === 'bot' ? 'Weicht aus und schießt selbst.'
       : [`${info.move}: fahren`, `${info.fire}: schießen`, `${info.mine}: Mine`].join(', ');
     keys.hidden = !seat;
     choices.hidden = !choosing;
     actions.hidden = locked;
-    s.classList.toggle('me', !!m.client && m.seat === i);
-    if (locked) { /* keine Knöpfe */ } else if (seat) {
+    s.classList.toggle('me', !!mine);
+    if (locked || (m.phone && mine)) { actions.hidden = true; } else if (m.phone) {
+      actions.append(seat ? seatButton(seat.device === 'bot' ? 'KI raus' : 'Entfernen', 'leave', () => on.leave(i)) : seatButton('KI dazu', 'bot', () => on.take(i, 'bot')));
+    } else if (seat) {
       actions.append(seatButton(seat.device === 'bot' ? 'KI rausnehmen' : 'Platz verlassen', 'leave', () => on.leave(i)));
     } else {
       actions.append(
@@ -194,17 +209,29 @@ export function createUI(on) {
     $('.step-prev').disabled = m.missionIndex <= 0;
     $('.step-next').disabled = m.missionIndex >= m.reached;
     isClient = !!m.client;
+    sections.lobby.classList.toggle('guest', isClient);
+    livesNow = m.lives;
+    setText($('.life-label'), m.lives === Infinity ? 'endlos' : `${m.lives} Leben`);
+    $('.life-less').disabled = isClient || m.lives === 1;
+    $('.life-more').disabled = isClient || m.lives === Infinity;
     if (isClient) {
       for (const b of lifeBtns) { b.disabled = true; b.tabIndex = -1; }
       $('.step-prev').disabled = $('.step-next').disabled = true;
     } else for (const b of lifeBtns) b.disabled = false;
-    $('#phones').hidden = $('#ff').hidden = isClient;
+    $('#ff').hidden = isClient;
+    invite(m);
     setText($('#join-open'), isClient ? 'Verbindung trennen' : 'Mit Code mitspielen');
+    $('#join-open').hidden = !!m.phone && !isClient;
+    $('#home-back').hidden = !m.phone || isClient;
     const humans = m.seats.filter((s) => s && s.device !== 'bot').length;
-    $('#kickoff').disabled = isClient || !humans;
+    const wait = m.seats.map((s, i) => (s?.view && !s.ready ? NAMES[i] : null)).filter(Boolean);
+    $('#kickoff').disabled = isClient ? m.seat === null : !humans;
+    $('#kickoff').classList.toggle('done', isClient && !!m.ready);
+    setText($('#kickoff'), isClient ? (m.ready ? 'Du bist bereit' : 'Bereit') : 'Losfahren');
     setText($('.why'), isClient
-      ? (NAMES[m.seat] ? `Du bist Platz ${m.seat + 1}, ${NAMES[m.seat]}. Der Gastgeber startet gleich.` : 'Der Gastgeber startet')
-      : humans ? '' : m.seats.some(Boolean)
+      ? (m.away ? 'Der Gastgeber ist kurz weg. Warte, bis er zurück ist.'
+        : NAMES[m.seat] ? `Du fährst den Panzer in ${NAMES[m.seat]}. Der Gastgeber startet.` : 'Der Gastgeber startet')
+      : humans ? (wait.length ? `Noch nicht bereit: ${wait.join(', ')}` : '') : m.seats.some(Boolean)
       ? 'Nur KI aufgestellt. Mindestens ein Mensch muss mitfahren.'
       : 'Noch kein Platz besetzt.');
     const ff = $('#ff');
@@ -213,6 +240,21 @@ export function createUI(on) {
     const snd = $('#sound');
     setText(snd, `Ton ${m.sound ? 'an' : 'aus'}`);
     snd.setAttribute('aria-pressed', String(m.sound));
+  }
+
+  // Raum: zu, wird geöffnet, offen (Code und Link) oder Fehler
+  function invite(m) {
+    const box = $('.invite'), r = m.room || {};
+    box.hidden = isClient;
+    box.classList.toggle('bad', !!r.error);
+    setText($('.invite-text'), r.error ? `Der Raum ließ sich nicht öffnen: ${r.error}`
+      : r.code ? (m.seats.every(Boolean) ? 'Alle vier Plätze sind besetzt.' : 'Schick den Link an deine Freunde. Wer ihn öffnet, sitzt sofort mit am Tisch.')
+        : r.opening ? 'Der Raum wird geöffnet …' : 'Bis zu vier Leute, jeder am eigenen Handy oder PC.');
+    $('.invite-code').hidden = $('#share').hidden = $('#qr-open').hidden = !r.code;
+    setText($('.invite-code'), r.code || '');
+    $('#phones').hidden = !!r.code || !!r.opening;
+    setText($('#phones'), r.error ? 'Noch einmal versuchen' : 'Freunde einladen');
+    setText($('#share'), r.shared || (m.canShare ? 'Link teilen' : 'Link kopieren'));
   }
 
   /* ---------- Spielanzeige: eine schmale Leiste ---------- */
@@ -241,10 +283,8 @@ export function createUI(on) {
 
   function hud(game) {
     // Wird mit den Daumen gespielt, steht die Leiste oben
-    const touch = !$('#touch').hidden;
-    const top = touch || matchMedia('(pointer: coarse)').matches;
+    const top = !$('#touch').hidden || matchMedia('(pointer: coarse)').matches;
     sections.hud.classList.toggle('top', top);
-    $('.turn-hint').hidden = !(touch && innerHeight > innerWidth);
 
     if (lastPhase === 'briefing' && game.phase === 'play') {
       word('Los!');
@@ -252,7 +292,12 @@ export function createUI(on) {
     } else if (goTimer && game.phase !== 'play') hideGo();
     lastPhase = game.phase;
 
-    setText($('.hud-mission'), missionName(game.missionIndex));
+    const m = $('.hud-mission'), narrow = document.body.dataset.bar === 'corners', label = `${narrow}${game.missionIndex}`;
+    if (m.dataset.sig !== label) { // neben dem Brett ist es schmal: Wort klein über der Zahl
+      m.dataset.sig = label;
+      if (narrow) m.replaceChildren(el('small', '', 'Einsatz'), String(game.missionIndex + 1));
+      else m.textContent = missionName(game.missionIndex);
+    }
     const lives = game.lives ?? game.settings?.lives;
     setText($('.hud-team b'), `× ${livesText(lives)}`);
     $('.hud-team').setAttribute('aria-label', Number.isFinite(lives) ? `${lives} Leben` : 'endlos viele Leben');
@@ -273,8 +318,9 @@ export function createUI(on) {
 
   /* ---------- Ansage vor dem Einsatz ---------- */
   $('.briefing-team').prepend(icon('i-tank', '#fffaf0'));
-  function briefing({ index, lives, enemies }) {
+  function briefing({ index, lives, enemies, touch }) {
     hideGo();
+    $('.touch-hint').hidden = !touch;
     setText($('.briefing-num'), missionName(index));
     const count = Array.isArray(enemies) ? enemies.length : enemies;
     setText($('.briefing-foes'), `Feindpanzer: ${count}`);
@@ -390,6 +436,10 @@ export function createUI(on) {
   function pause(data) {
     if (!data) return show('pause', false);
     $('#pause-note').hidden = !data.client;
+    setText($('#pause-note'), data.away ? 'Der Gastgeber ist kurz weg. Sobald er zurück ist, geht es weiter.'
+      : 'Die Pause gilt für alle. Hat der Gastgeber angehalten, geht es erst bei ihm weiter.');
+    $('#p-touch').hidden = !data.touch;
+    setText($('#p-touch'), data.touch === 'sticks' ? 'Zielen: zwei Sticks' : 'Zielen: aufs Feld tippen');
     setText($('#p-sfx'), `Geräusche ${data.sfx ? 'an' : 'aus'}`);
     $('#p-sfx').setAttribute('aria-pressed', String(data.sfx));
     setText($('#p-music'), `Musik ${data.music ? 'an' : 'aus'}`);
@@ -409,6 +459,7 @@ export function createUI(on) {
   $('#resume').addEventListener('click', on.resume);
   $('#restart').addEventListener('click', on.restart);
   $('#pause-lobby').addEventListener('click', on.toLobby);
+  $('#p-touch').addEventListener('click', on.touchMode);
   $('#p-sfx').addEventListener('click', on.sfx);
   $('#p-music').addEventListener('click', on.music);
 
@@ -510,7 +561,8 @@ export function createUI(on) {
       if (changed) joinCode.value = data.code || '';
       if (changed || data.error) setText(text, data.error || '');
     } else {
-      setText(text, state === 'connecting' ? 'Verbindung zum Gastgeber wird aufgebaut …'
+      setText(text, state === 'connecting' ? (data.away ? 'Der Gastgeber ist kurz weg. Sobald er zurück ist, geht es weiter.'
+        : data.again ? 'Die Verbindung ist unterbrochen. Sie wird wieder aufgebaut …' : 'Verbindung zum Gastgeber wird aufgebaut …')
         : state === 'waiting' ? (seat != null ? `Du bist Platz ${seat + 1}, ${NAMES[seat]}. Der Gastgeber startet gleich.`
           : data.hostSeats?.every(Boolean) ? 'Alle vier Plätze sind besetzt. Sobald einer frei wird, bist du dran.'
           : 'Du bist verbunden. Der Gastgeber startet gleich.')

@@ -6,6 +6,12 @@
 <meta name="claude:search" content="Kettenreaktion ist ein Panzerspiel auf dem Holztisch für 1 bis 4 Personen, an einem Bildschirm oder jeder am eigenen Handy oder PC: neun Panzerfarben, abprallende Geschosse, Minen und 100 Einsätze. Die Zahl der Leben ist einstellbar, von 1 bis 10 oder endlos. Freie Plätze fährt auf Wunsch die KI.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#e9cfa0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kettenreaktion">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' rx='9' fill='%23e9cfa0'/><path d='M0 13h40M0 27h40' stroke='%23c98f52' stroke-width='1.4'/><g fill='%232f6fe4' stroke='%233a2a1c' stroke-width='2' stroke-linejoin='round'><path d='M22 14h13v5H22z'/><path d='M9 22v-4c0-9 16-9 16 0v4z'/><path d='M5 28l3-7h22l4 7z'/><rect x='3' y='26' width='33' height='9' rx='4.5' fill='%235b5652'/></g></svg>">
 <link rel="stylesheet" href="./css/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
@@ -25,17 +31,42 @@
   </symbol>
   <symbol id="i-inf" viewBox="0 0 40 22"><path fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" d="M20 11c-3-4.500-5.500-7-9-7a7 7 0 0 0 0 14c3.500 0 6-2.500 9-7s5.500-7 9-7a7 7 0 0 1 0 14c-3.500 0-6-2.500-9-7z"/></symbol>
 </svg>
+<!-- Bühne: am hochkant gehaltenen Handy dreht sie sich im Spiel um ein Viertel (main.js, turnStage) -->
+<div id="stage">
 <canvas id="scene" aria-hidden="true"></canvas>
 <div id="touch" hidden></div>
 
 <main id="ui">
+  <section id="home" aria-label="Start" hidden>
+    <h1 class="title"><span>Kettenreaktion</span></h1>
+    <div class="home-card">
+      <button type="button" class="btn btn-solid" id="home-open">Spiel eröffnen</button>
+      <p>Du lädst bis zu drei Freunde per Link ein.</p>
+      <button type="button" class="btn" id="home-join">Mitspielen</button>
+      <p>Mit dem Code oder Link vom Gastgeber.</p>
+      <button type="button" class="btn" id="home-solo">Allein losfahren</button>
+    </div>
+  </section>
+
   <section id="lobby" aria-label="Aufstellung" hidden>
     <h1 class="title"><span>Kettenreaktion</span></h1>
+    <div class="invite">
+      <p class="invite-text" aria-live="polite"></p>
+      <b class="invite-code" hidden></b>
+      <button type="button" class="btn btn-solid" id="phones">Freunde einladen</button>
+      <button type="button" class="btn btn-solid" id="share" hidden>Link teilen</button>
+      <button type="button" class="btn" id="qr-open" aria-label="QR-Code zeigen" hidden>QR</button>
+    </div>
     <div class="seats"></div>
     <div class="switchgear">
       <fieldset class="lives">
         <legend>Leben des Teams</legend>
         <div class="liferow" role="radiogroup" aria-label="Leben des Teams"></div>
+        <div class="stepper lifestep" role="group" aria-label="Leben des Teams">
+          <button type="button" class="btn life-less" aria-label="Weniger Leben">&#8249;</button>
+          <b class="life-label" aria-live="polite">3 Leben</b>
+          <button type="button" class="btn life-more" aria-label="Mehr Leben">&#8250;</button>
+        </div>
         <p class="livesay" aria-live="polite"></p>
       </fieldset>
       <div class="startrow">
@@ -48,10 +79,10 @@
         <p class="why" aria-live="polite"></p>
       </div>
       <div class="toggles">
-        <button type="button" class="btn" id="phones">Handy oder PC verbinden</button>
         <button type="button" class="btn" id="join-open">Mit Code mitspielen</button>
         <button type="button" class="btn" id="ff" aria-pressed="false"></button>
         <button type="button" class="btn" id="sound" aria-pressed="true"></button>
+        <button type="button" class="btn" id="home-back" hidden>Zurück</button>
       </div>
     </div>
   </section>
@@ -66,7 +97,6 @@
       <ul class="hud-players" aria-label="Abschüsse"></ul>
       <button type="button" class="btn hud-pause" aria-label="Pause"></button>
     </div>
-    <p class="turn-hint" hidden>Dreh dein Handy quer</p>
   </section>
 
   <section id="briefing" aria-live="polite" hidden>
@@ -75,6 +105,7 @@
       <span class="briefing-foes"></span>
       <span class="briefing-team"><b></b></span>
     </div>
+    <p class="touch-hint" hidden><b>Links ziehen</b> fahren <b>Aufs Feld tippen</b> schießen <b>Halten und ziehen</b> genau zielen</p>
   </section>
 
   <section id="ready" aria-live="assertive" hidden>
@@ -128,7 +159,7 @@
   <section id="pause" class="dialog-screen" role="dialog" aria-labelledby="pause-title" hidden>
     <div class="board">
       <h2 id="pause-title">Pause</h2>
-      <p class="remote-status" id="pause-note" hidden>Die Pause gilt für alle. Hat der Gastgeber angehalten, geht es erst bei ihm weiter.</p>
+      <p class="remote-status" id="pause-note" hidden></p>
       <div class="actions">
         <button type="button" class="btn btn-solid" id="resume">Weiterspielen</button>
         <button type="button" class="btn" id="restart">Einsatz neu starten</button>
@@ -137,6 +168,7 @@
       <div class="actions">
         <button type="button" class="btn" id="p-sfx" aria-pressed="true"></button>
         <button type="button" class="btn" id="p-music" aria-pressed="true"></button>
+        <button type="button" class="btn" id="p-touch" hidden></button>
       </div>
       <table class="keys"><thead><tr><th scope="col">Platz</th><th scope="col">Fahren</th><th scope="col">Zielen</th><th scope="col">Schießen</th><th scope="col">Mine</th></tr></thead><tbody></tbody></table>
     </div>
@@ -144,7 +176,7 @@
 
   <section id="remote" class="dialog-screen" role="dialog" aria-labelledby="remote-title" hidden>
     <div class="board">
-      <h2 id="remote-title">Handy oder PC verbinden</h2>
+      <h2 id="remote-title">Freunde einladen</h2>
       <p class="remote-status" role="status"></p>
       <div class="remote-body" hidden>
         <div class="remote-main">
@@ -152,8 +184,8 @@
             <canvas class="qr" width="10" height="10" role="img" aria-label="QR-Code zum Mitspielen mit eigenem Bild"></canvas>
           </figure>
           <div>
-            <h3>Mitspielen mit eigenem Bild</h3>
-            <p>QR-Code scannen oder Code eingeben:</p>
+            <h3>Jeder am eigenen Handy oder PC</h3>
+            <p>QR-Code mit der Kamera scannen oder diesen Code eingeben:</p>
             <p class="remote-code"></p>
             <p class="remote-url"></p>
             <button type="button" class="btn" id="remote-copy">Link kopieren</button>
@@ -191,6 +223,7 @@
 
   <p id="fatal" role="alert" hidden></p>
 </main>
+</div>
 
 <noscript><p class="noscript">Kettenreaktion braucht JavaScript.</p></noscript>
 <script type="module" src="./js/main.js"></script>

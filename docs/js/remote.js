@@ -14,11 +14,12 @@ export const UNLIMITED = 99;
 const PEER_TRIES = 8;
 const MAX_IN_BYTES = 2048;              // größer schickt kein Mitspieler
 const MAX_HOST_BYTES = 20000;
-const MAX_MSGS_PER_SEC = 90;            // Eingaben kommen 30 Mal pro Sekunde
+const MAX_MSGS_PER_SEC = 150;           // Eingaben kommen 30 Mal pro Sekunde und bei jedem Tastendruck sofort
 const SNAP_CHANNEL = 101;               // feste Kanalnummer, beide Seiten legen ihn selbst an
 const SNAP_BACKLOG = 32 * 1024;         // staut sich mehr, fallen Stände weg (Ereignisse nie)
 const LINK_SILENCE_MS = 5000;
 const LINK_GIVE_UP_MS = 20000;
+const LINK_AWAY_MS = 180000;            // Gastgeber hat sein Handy kurz weggelegt: länger warten
 const VIEW_PREFIX = 'ketten-view-';
 
 export const MSG = {
@@ -27,6 +28,7 @@ export const MSG = {
   noLib: 'Die Verbindungsbibliothek konnte nicht geladen werden.',
   timeout: 'Der Vermittlungsserver antwortet nicht. Versuche es noch einmal.',
   noRoom: 'Unter diesem Code ist kein Spiel offen. Prüfe den Code beim Gastgeber.',
+  noPath: 'Das Spiel ist gefunden, aber die beiden Geräte erreichen sich nicht. Geht zusammen ins selbe WLAN und versucht es noch einmal.',
   full: 'Der Raum ist voll. Mehr als vier Geräte können nicht mitspielen.',
   gone: 'Der Gastgeber hat das Spiel geschlossen.',
   lost: 'Die Verbindung zum Gastgeber ist abgerissen.',
@@ -80,6 +82,13 @@ export function validatePadMessage(msg) {
   if (len > 1) { x /= len; y /= len; }
   const a = aim === null || aim === undefined ? null : wrapAngle(aim);
   return { mx: x, my: y, aim: a, autoAim, fire, mine };
+}
+
+/** Nummer der Eingabe und Zähler für Schuss- und Minendruck (überstehen verlorene Pakete). */
+export function readInputMeta(msg) {
+  const int = (v) => (Number.isInteger(v) && v >= 0 && v < 1e9 ? v : null);
+  const n = int(msg?.n), fc = int(msg?.fc), mc = int(msg?.mc);
+  return n === null || fc === null || mc === null ? null : { n, fc, mc };
 }
 
 /** Zustand für das Handy: { seat, color, lives, alive }; lives 0..10, 99 = unbegrenzt. */
@@ -144,6 +153,7 @@ function snapChannel(conn) {
 /**
  * createRemote({ onChange, onMessage }) → { open, close, sendState, send, sendSnap, release, pads, code }
  * pads: 4 Plätze, je null oder { id, connected, input, view, kind, session }. input ist die validierte Eingabe oder null.
+ * ack: { n, at } letzte Eingabe und wann sie ankam; taps: { fire, mine } neue Drücke, die der Spieltakt noch abholen muss.
  * view: Mitspieler mit eigenem Bild (kind 'phone' | 'pc'). onMessage(slot, msg) bekommt deren übrige Bitten.
  * sendState(slot, { seat, color, lives, alive }) meldet dem Handy den Zustand (kommt alle 0.5 s wieder).
  */
@@ -152,6 +162,7 @@ export function createRemote({ onChange = () => {}, onMessage = () => {} } = {})
   const conns = [null, null, null, null];
   const snaps = [null, null, null, null];          // Spielstand-Kanäle der Mitspieler
   let sessions = 0;
+  const asks = [null, null, null, null];
   const lastSeen = [0, 0, 0, 0];
   const reservedAt = [0, 0, 0, 0];
   const states = [0, 1, 2, 3].map(() => normalizeState({}));
@@ -212,9 +223,21 @@ export function createRemote({ onChange = () => {}, onMessage = () => {} } = {})
     pads[i].view = view;
     pads[i].kind = view ? (conn.metadata.kind === 'phone' ? 'phone' : 'pc') : null;
     pads[i].session = ++sessions;
-    snaps[i] = view ? snapChannel(conn) : null;
+    pads[i].ack = null;
+    pads[i].counts = null;
+    pads[i].taps = { fire: false, mine: false };
+    const ch = snaps[i] = view ? snapChannel(conn) : null;
     capSize(conn, MAX_IN_BYTES);
     const allowed = createRateLimiter();
+    asks[i] = createRateLimiter(20);               // Bitten (Pause, bereit) sind selten
+    if (ch) {
+      ch.onmessage = (e) => {
+        if (conns[i] !== conn || typeof e.data !== 'string' || e.data.length > MAX_IN_BYTES || !allowed()) return;
+        let d;
+        try { d = JSON.parse(e.data); } catch (_) { return; }
+        if (d?.t === 'in') onData(i, conn, d);
+      };
+    }
     reservedAt[i] = Date.now();
     lastSeen[i] = Date.now();
     if (pads[i].connected) notify(); else setConnected(i, true);
@@ -235,11 +258,21 @@ export function createRemote({ onChange = () => {}, onMessage = () => {} } = {})
     if (closed || conns[i] !== conn || !pads[i]) return;
     const inp = validatePadMessage(d);
     if (!inp) {                                    // unbekannte oder kaputte Nachricht: ignorieren
-      if (pads[i].view && d && typeof d === 'object' && typeof d.t === 'string') onMessage(i, d);
+      if (pads[i].view && d && typeof d === 'object' && typeof d.t === 'string' && asks[i]()) onMessage(i, d);
       return;
     }
     lastSeen[i] = Date.now();
-    pads[i].input = inp;
+    const p = pads[i], meta = p.view ? readInputMeta(d) : null;
+    if (meta) {
+      if (p.ack && meta.n <= p.ack.n) return;      // überholt
+      p.ack = { n: meta.n, at: performance.now() };
+      if (p.counts) {
+        if (meta.fc > p.counts.fc) p.taps.fire = true;
+        if (meta.mc > p.counts.mc) p.taps.mine = true;
+      }
+      p.counts = meta;
+    }
+    p.input = inp;
     if (!pads[i].connected) setConnected(i, true);
   }
 
@@ -385,6 +418,8 @@ export function createRemote({ onChange = () => {}, onMessage = () => {} } = {})
         return true;
       } catch (_) { return false; }
     },
+    /** Zurück im Vordergrund: Vermittlung wieder aufnehmen, falls sie weg ist. */
+    wake() { try { if (peer?.disconnected && !peer.destroyed) peer.reconnect(); } catch (_) { /* ignore */ } },
     /** Mitspieler geht: Platz sofort freigeben. */
     release(slot) {
       const c = conns[slot];
@@ -415,13 +450,14 @@ function forgetViewId() {
 }
 
 /**
- * createLink({ code, kind, onMessage, onStatus }) → { send(msg), close(), suspend() }
+ * createLink({ code, kind, onMessage, onStatus }) → { send(msg), sendFast(msg), close(), suspend(), wake(), away }
  * close(): bewusst verlassen (Platz wird frei). suspend(): Seite geht zu, der Platz wartet auf die Rückkehr.
  * onStatus('open') | ('lost') | ('error', deutsche Meldung). Nach 'error' ist die Verbindung zu.
  * Spielstände und alle anderen Nachrichten landen ungeprüft bei onMessage.
  */
 export function createLink({ code, kind, onMessage = () => {}, onStatus = () => {} }) {
   let peer = null, conn = null, timer = null, retry = null;
+  let fast = null, away = false, reached = false;
   let closed = false, everOpen = false, lastHost = 0, lostSince = Date.now(), misses = 0, taken = 0;
 
   function fail(text) {
@@ -438,7 +474,7 @@ export function createLink({ code, kind, onMessage = () => {}, onStatus = () => 
   }
   function drop(c) {
     if (closed || conn !== c) return;
-    conn = null;
+    conn = fast = null;
     try { c.close(); } catch (_) { /* schon zu */ }
     if (lostSince === null) { lostSince = Date.now(); onStatus('lost'); }
     later(1000);
@@ -469,7 +505,7 @@ export function createLink({ code, kind, onMessage = () => {}, onStatus = () => 
       lostSince = null;
       lastHost = Date.now();
       capSize(c, MAX_HOST_BYTES);
-      const ch = snapChannel(c);
+      const ch = fast = snapChannel(c);
       if (ch) {
         ch.onmessage = (e) => {
           if (conn !== c || typeof e.data !== 'string' || e.data.length > MAX_HOST_BYTES) return;
@@ -486,7 +522,7 @@ export function createLink({ code, kind, onMessage = () => {}, onStatus = () => 
   }
   function startPeer(id) {
     try { peer = new window.Peer(id); } catch (_) { fail(MSG.noJoinRtc); return; }
-    peer.on('open', () => { if (!conn) connect(); });
+    peer.on('open', () => { reached = true; if (!conn) connect(); });
     peer.on('error', (err) => {
       const type = err && err.type;
       if (closed) return;
@@ -513,7 +549,7 @@ export function createLink({ code, kind, onMessage = () => {}, onStatus = () => 
       if (conn && lostSince === null && Date.now() - lastHost > LINK_SILENCE_MS) drop(conn);
       // Aufbau hängt: neu versuchen
       else if (conn && lostSince !== null && Date.now() - lastHost > LINK_SILENCE_MS) { const c = conn; conn = null; try { c.close(); } catch (_) { /* ignore */ } later(500); }
-      if (lostSince !== null && Date.now() - lostSince > LINK_GIVE_UP_MS) fail(everOpen ? MSG.lost : misses ? MSG.noRoom : MSG.noBroker);
+      if (lostSince !== null && Date.now() - lostSince > (away ? LINK_AWAY_MS : LINK_GIVE_UP_MS)) fail(everOpen ? MSG.lost : misses ? MSG.noRoom : reached ? MSG.noPath : MSG.noBroker);
     }, 500);
   })();
 
@@ -521,6 +557,22 @@ export function createLink({ code, kind, onMessage = () => {}, onStatus = () => 
     send(msg) {
       if (closed || !conn?.open) return false;
       try { conn.send(msg); return true; } catch (_) { return false; }
+    },
+    /** Eingaben: ohne Wiederholung, damit ein verlorenes Paket die nächsten nicht aufhält. */
+    sendFast(msg) {
+      if (!closed && conn?.open && fast?.readyState === 'open') {
+        if (fast.bufferedAmount > 4096) return false;
+        try { fast.send(JSON.stringify(msg)); return true; } catch (_) { /* dann über den Hauptkanal */ }
+      }
+      return this.send(msg);
+    },
+    /** Der Gastgeber hat sich abgemeldet, kommt aber wieder. */
+    set away(v) { away = !!v; },
+    /** Zurück im Vordergrund: nicht erst auf die Zeitüberschreitung warten. */
+    wake() {
+      if (closed) return;
+      if (conn && lostSince === null && Date.now() - lastHost > 1500) drop(conn);
+      else if (!conn) later(100);
     },
     close() {
       if (closed) return;

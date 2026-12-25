@@ -11,10 +11,12 @@ import {
   decodeLobby, validateClientCommand, createReplica, applyTiles, createSnapshotBuffer, createClock,
   SNAP_MS, SNAP_PAUSED_MS, INPUT_MS,
 } from './net.js';
+import { createPredictor } from './predict.js';
 import { createUI, COLORS, missionName } from './ui.js';
 
 const DT = 1 / 60;
 const STORE = 'kettenreaktion3';
+const stage = document.getElementById('stage');
 const canvas = document.getElementById('scene');
 const touchLayer = document.getElementById('touch');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -29,12 +31,13 @@ const prefs = {
   music: saved.music !== false,
   reached: Math.max(0, Math.min(MISSIONS.length - 1, saved.reached | 0)),
   open: !!saved.open,           // Einsatz 21 bis 100 freigespielt
+  touch: saved.touch === 'sticks' ? 'sticks' : 'tap',
 };
 const serialized = () => ({ ...prefs, lives: prefs.lives === Infinity ? 'inf' : prefs.lives });
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(serialized())); } catch { /* sandbox */ } };
 window.claude?.hot?.snapshot?.(serialized);
 
-let state = 'boot';            // lobby | game | end
+let state = 'boot';            // home | lobby | game | end (home: Startseite, nur am Handy)
 let game = null;
 let paused = false;
 let seats = [null, null, null, null];   // null | { device, view? }
@@ -44,6 +47,9 @@ let renderer = null, audio = null, input = null, remote = null, ui = null;
 let acc = 0, last = 0, endT = 0;
 let killsBefore = [0, 0, 0, 0]; // Abschüsse zu Beginn des Einsatzes
 let remoteInfo = null;         // { url, padUrl, code, error } solange der Dialog offen ist
+let room = {};                 // Raum dieses Gastgebers: { opening } | { code, url } | { error }, dazu shared: Text am Teilen-Knopf
+let away = false;              // dieses Handy ist Gastgeber und liegt gerade im Hintergrund
+const readyPads = [false, false, false, false];
 let lastSig = '';
 let client = null;             // Mitspieler: Verbindung zum Gastgeber, sonst null
 let joinModel = null;          // Dialog zum Beitreten, solange er offen ist
@@ -82,6 +88,7 @@ const labelsFor = (id) => {
     if (i >= 0 && i === client.lobby.seat) return { ...input.labels('own'), name: viewLabels(client.kind, +id.slice(-1) || 0).name };
     const view = client.lobby?.seats[i]?.view;
     if (view) return viewLabels(view, +id.slice(-1) || 0);
+    if (!view && i >= 0) return { ...input.labels(id), name: 'Gastgeber' };
   }
   return input.labels(id);
 };
@@ -123,22 +130,34 @@ function lobbyModel() {
   if (client) {
     const l = client.lobby;
     return {
-      client: true, seat: l.seat, seats: l.seats.map((s) => s && { device: s.device }), choosing: null, lives: l.lives, ff: l.ff,
+      client: true, phone: coarse.matches, ready: client.ready, away: l.away, seat: l.seat, seats: l.seats.map((s) => s && { ...s }), choosing: null, lives: l.lives, ff: l.ff,
       sound: prefs.sfx || prefs.music, missionIndex: Math.min(l.mission, MISSIONS.length - 1),
       reached: l.reached, options: [], labels: labelsFor, touchOnly: coarse.matches,
     };
   }
   return {
-    seats, choosing, lives: prefs.lives, ff: prefs.ff, sound: prefs.sfx || prefs.music,
+    phone: coarse.matches, room, canShare: coarse.matches && !!navigator.share,
+    seats: seats.map((s) => s && { ...s, ...(s.view && readyPads[phoneSlot(s.device)] ? { ready: true } : {}) }),
+    choosing, lives: prefs.lives, ff: prefs.ff, sound: prefs.sfx || prefs.music,
     missionIndex: missionPick, reached: prefs.reached,
     options: choosing == null ? [] : deviceOptions(), labels: labelsFor, touchOnly: coarse.matches,
   };
 }
-function renderLobby() { ui.lobby(lobbyModel()); }
+function renderLobby() { ui.lobby(lobbyModel()); placeRow(); }
+// Panzerreihe in den freien Streifen zwischen Titel und erster Karte stellen
+function placeRow() {
+  const at = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+  const home = state === 'home', title = at(home ? '#home .title' : '#lobby .title');
+  const card = at(home ? '.home-card' : client ? '.seats' : '.invite');
+  if (!title?.height || !card?.height) return;
+  const free = card.top - title.bottom;
+  renderer.setLobby({ row: free < 60 ? null : title.bottom + free * 0.56 });
+}
 function lobbyChanged() {
   const m = lobbyModel();
   renderer.setLobby({ seats: m.seats.map((s) => s && { bot: s.device === 'bot' }) });
   ui.lobby(m);
+  placeRow();
   netSync();
 }
 
@@ -167,15 +186,67 @@ function autoSeat() {
   return changed;
 }
 
+/* ---------- Bühne: am hochkant gehaltenen Handy dreht sich das Spiel, damit das Feld die ganze Länge hat ---------- */
+let turned = false;
+function turnStage() {
+  const want = coarse.matches && (state === 'game' || state === 'end') && innerHeight > innerWidth && innerWidth < 600;
+  stage.style.width = want ? `${innerHeight}px` : '';
+  stage.style.height = want ? `${innerWidth}px` : '';
+  if (want !== turned) { turned = want; stage.classList.toggle('turned', want); }
+}
+const toStage = (x, y) => (turned ? { x: y, y: innerWidth - x } : { x, y });
+const safe = (side) => parseFloat(getComputedStyle(stage).getPropertyValue(`--s${side}`)) || 0;
+
+// Am Handy: Vollbild (braucht einen Fingertipp) und, wo der Browser es kann, quer festhalten
+function goWide() {
+  if (!coarse.matches || document.fullscreenElement) { holdWide(); return; }
+  try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(holdWide, () => {}); } catch { /* geht hier nicht */ }
+}
+function holdWide() {
+  if (!document.fullscreenElement) return;
+  try {
+    if (state === 'game') screen.orientation?.lock?.('landscape')?.catch(() => {});
+    else screen.orientation?.unlock?.();
+  } catch { /* geht hier nicht */ }
+}
+// Bildschirm anlassen, solange gespielt wird oder ein Raum offen ist
+let wake = null, waking = false;
+async function keepAwake() {
+  const need = state === 'game' || !!client || !!room.code;
+  if (!need) { wake?.release?.().catch(() => {}); wake = null; return; }
+  if (wake || waking || document.hidden || !navigator.wakeLock) return;
+  waking = true;
+  try {
+    const w = await navigator.wakeLock.request('screen');
+    w.addEventListener('release', () => { if (wake === w) wake = null; });
+    wake = w;
+  } catch { /* Akku schwach oder nicht erlaubt */ }
+  waking = false;
+}
+// Fährt den Platz jemand, der dieses Gerät in der Hand hält?
+const mine = (i) => (client ? i === client.lobby.seat : seats[i]?.device === 'touch');
+// Kurzes Brummen für die Finger an diesem Gerät
+function buzz(events) {
+  if (!prefs.sfx || !coarse.matches || !navigator.vibrate) return;
+  let v = 0;
+  for (const e of events) {
+    if (e.type === 'kill' && e.kind === 'p' && mine(e.id)) v = [70, 40, 120];
+    else if (Array.isArray(v)) continue;
+    else if (e.type === 'kill' && e.by?.kind === 'p' && mine(e.by.id)) v = 35;
+    else if (e.type === 'fire' && e.owner.kind === 'p' && mine(e.owner.id)) v ||= 12;
+  }
+  if (v) { try { navigator.vibrate(v); } catch { /* egal */ } }
+}
+
 // Handy quer: neben dem Brett ist Platz, also Anzeigen und Knöpfe in die Ecken statt in eine Leiste
-const corners = matchMedia('(orientation: landscape) and (min-aspect-ratio: 17/10) and (max-height: 560px)');
 function placeBar() {
   const touching = !touchLayer.hidden, onTop = touching || coarse.matches;
   const bar = Math.max(50, 3 * parseFloat(getComputedStyle(document.documentElement).fontSize)) + 8;
-  const where = onTop && corners.matches ? 'corners' : onTop ? 'top' : 'bottom';
+  const w = stage.clientWidth, h = stage.clientHeight;
+  const where = onTop && h <= 560 && w >= h * 1.6 ? 'corners' : onTop ? 'top' : 'bottom';
   document.body.dataset.bar = where;
-  if (where === 'corners') renderer.setInsets(5, 5);
-  else if (where === 'top') renderer.setInsets(bar, touching ? 100 : 8);
+  if (where === 'corners') renderer.setInsets(5 + safe('t'), 5 + safe('b'), safe('l') + 66, safe('r') + 74);
+  else if (where === 'top') renderer.setInsets(bar + safe('t'), (touching ? 100 : 8) + safe('b'));
   else renderer.setInsets(8, bar);
 }
 
@@ -185,9 +256,14 @@ function setState(s) {
   const touching = s === 'game' && (client ? coarse.matches : seats.some((x) => x?.device === 'touch'));
   touchLayer.hidden = !touching;
   input.setTouchEnabled(touching);
+  turnStage();
+  if (renderer) renderer.resize();
   if (s === 'game') placeBar();
+  holdWide();
+  keepAwake();
   input.setActive(s === 'game');
   input.setLobby(!client && !joinModel && s === 'lobby');
+  ui.show('home', s === 'home');
   ui.show('lobby', s === 'lobby');
   ui.show('hud', s === 'game' || s === 'end');
 }
@@ -199,11 +275,34 @@ function enterLobby() {
   ui.pause(null); ui.end(null); ui.cleared(null); ui.failed(null); ui.briefingFrame(-1);
   setState('lobby');
   autoSeat();
-  scrollTo(0, 0);
+  document.getElementById('ui').scrollTo(0, 0);
   document.activeElement?.blur();
   renderer.setMode('lobby');
   lobbyChanged();
   if (fromGame && unlocked) audio.lobby();
+}
+
+// Startseite am Handy: Spiel eröffnen, mitspielen oder allein
+function enterHome() {
+  setState('home');
+  if (unlocked) audio.lobby();
+  renderer.setMode('lobby');
+  renderer.setLobby({ seats: [0, 1, 2, 3].map(() => ({ bot: false })) });
+  placeRow();
+}
+function homeOpen() {
+  seats = [{ device: 'touch' }, null, null, null];
+  enterLobby();
+  openRoom();
+}
+function homeSolo() {
+  seats = [{ device: 'touch' }, null, null, null];
+  enterLobby();
+}
+function homeBack() {
+  closeRoom();
+  seats = [null, null, null, null];
+  enterHome();
 }
 
 /* ---------- Spiel ---------- */
@@ -213,7 +312,7 @@ function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMi
   gen++;
   ui.pause(null); ui.end(null); ui.cleared(null); ui.failed(null);
   setState('game');
-  scrollTo(0, 0);
+  document.getElementById('ui').scrollTo(0, 0);
   document.activeElement?.blur();
   paused = false;
   acc = 0;
@@ -226,12 +325,16 @@ function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMi
   dispatch();
 }
 
+let hints = 0;
 // Ansage und Feld, auch bei einer Wiederholung nach „Alle getroffen"
 function missionBegins() {
   const i = game.missionIndex;
   renderer.loadMission(game);
   ui.cleared(null); ui.failed(null);
-  ui.briefing({ index: i, retry: game.retry, lives: game.lives, enemies: game.enemies.map((e) => e.type) });
+  // Wer mit dem Finger spielt, bekommt in den ersten zwei Ansagen gesagt, wie es geht
+  const hint = !touchLayer.hidden && prefs.touch === 'tap' && hints < 2;
+  if (hint) hints++;
+  ui.briefing({ index: i, retry: game.retry, lives: game.lives, enemies: game.enemies.map((e) => e.type), touch: hint });
   if (client || game.retry) return;
   if (i > prefs.reached) { prefs.reached = i; save(); }
   killsBefore = game.players.map((p) => p?.kills || 0);
@@ -251,8 +354,13 @@ function inputsFor(dt) {
   return seats.map((s, i) => {
     if (!s || !game.players[i]) return null;
     // Mitspieler weg: die KI übernimmt, bis er wieder da ist
-    const lost = s.view && !remote?.pads[phoneSlot(s.device)]?.connected;
-    return s.device === 'bot' || lost ? botInput(game, i, dt) : input.read(s.device, i);
+    const pad = s.view ? remote?.pads[phoneSlot(s.device)] : null;
+    if (s.device === 'bot' || (s.view && !pad?.connected)) return botInput(game, i, dt);
+    const inp = input.read(s.device, i), p = game.players[i];
+    // Drücke, die zwischen zwei Paketen lagen oder deren Paket verloren ging
+    if (pad?.taps.fire) { pad.taps.fire = false; inp.fire = true; if (game.phase === 'play') p.fireHeld = false; }
+    if (pad?.taps.mine) { pad.taps.mine = false; inp.mine = true; if (game.phase === 'play') p.mineHeld = false; }
+    return inp;
   });
 }
 
@@ -279,14 +387,18 @@ function dispatch() {
     }
   }
   renderer.handleEvents(events, game);
+  buzz(events);
   if (unlocked) audio.handleEvents(events); // spielt auch die Jingles
   const views = viewSlots();
   if (views.length) {
     netSync(); // erst Aufstellung und Einsatz, dann die Ereignisse dazu
-    const msg = encodeEvents(events, { gen, at: performance.now(), cleared });
+    const msg = encodeEvents(events, { gen, at: simTime(), cleared });
     for (const k of views) remote.send(k, msg);
   }
 }
+
+// Uhrzeit, zu der der jetzige Spielstand gehört (nicht erst die des Bilds)
+const simTime = () => (paused ? performance.now() : performance.now() - acc * 1000);
 
 // Mitspieler starten nichts neu; ihr Weg zur Aufstellung trennt die Verbindung
 function clientButtons() {
@@ -318,8 +430,8 @@ function showEnd() {
 /* ---------- Pause ---------- */
 function pauseModel() {
   return {
-    sfx: prefs.sfx, music: prefs.music, client: !!client,
-    seats: (client ? client.lobby.seats : seats).map((s, i) => s && { i, bot: s.device === 'bot', label: labelsFor(s.device) }).filter(Boolean),
+    sfx: prefs.sfx, music: prefs.music, client: !!client, away: !!client?.lobby.away, touch: touchLayer.hidden ? null : prefs.touch,
+    seats: (client ? client.lobby.seats : seats).map((s, i) => s && { i, bot: s.device === 'bot', label: mine(i) ? { ...labelsFor(s.device), name: 'Du' } : labelsFor(s.device) }).filter(Boolean),
   };
 }
 function showPause() {
@@ -355,6 +467,7 @@ function remoteChanged() {
   if (remoteInfo) ui.remote({ ...remoteInfo, pads: padList() });
   if (!client && state === 'lobby') { if (changed) lobbyChanged(); else renderLobby(); }
   if (!client && document.hidden && state === 'game' && !viewSlots().length) setPaused(true);
+  viewSlots().length || readyPads.fill(false);
   updateTicker();
   netSync();
 }
@@ -363,29 +476,66 @@ function onRemoteMessage(slot, raw) {
   if (!msg) return;
   if (msg.t === 'bye') {
     autoSeated.delete(remote.pads[slot]?.id);
+    readyPads[slot] = false;
     remote.release(slot); // meldet sich über onChange
+  } else if (msg.t === 'ready') {
+    readyPads[slot] = msg.on;
+    if (state === 'lobby') renderLobby();
+    netSync();
   } else if (state === 'game') {
     // Weiterspielen darf ein Mitspieler nur, wenn auch ein Mitspieler angehalten hat
     if (msg.on && !paused) { setPaused(true); pausedByClient = true; }
     else if (!msg.on && paused && pausedByClient) setPaused(false);
   }
 }
-async function openPhones() {
-  if (client) return;
-  remoteInfo = {};
-  input.setLobby(false);
-  remoteChanged();
-  document.getElementById('remote-close')?.focus();
+// Raum öffnen: ab dann kommt jeder mit dem Link dazu
+async function openRoom() {
+  if (client || room.code || room.opening) return room;
+  room = { opening: true };
+  if (!seats.some(Boolean)) seats[0] = { device: coarse.matches ? 'touch' : 'mouse' }; // wer einlädt, spielt auch mit
+  if (state === 'lobby') lobbyChanged();
   try {
     if (!remote) {
       remote = createRemote({ onChange: remoteChanged, onMessage: onRemoteMessage });
       input.attachRemote(remote);
     }
     const info = await remote.open();
-    if (remoteInfo) remoteInfo = { url: info.joinUrl.href, padUrl: info.url.href, code: info.code };
+    room = { code: info.code, url: info.joinUrl.href, padUrl: info.url.href };
   } catch (err) {
-    if (remoteInfo) remoteInfo = { error: err?.message || 'Die Handy-Verbindung ließ sich nicht öffnen.' };
+    room = { error: err?.message || 'Die Verbindung ließ sich nicht öffnen.' };
   }
+  keepAwake();
+  if (state === 'lobby') renderLobby();
+  return room;
+}
+function closeRoom() {
+  remote?.close();
+  room = {};
+  readyPads.fill(false);
+  autoSeated.clear();
+  keepAwake();
+}
+async function share() {
+  const data = { title: 'Kettenreaktion', text: 'Komm an den Tisch, wir fahren Panzer:', url: room.url };
+  try {
+    if (coarse.matches && navigator.share) { await navigator.share(data); return; }
+    await navigator.clipboard.writeText(room.url);
+    room.shared = 'Link kopiert';
+  } catch (err) {
+    if (err?.name === 'AbortError') return;       // im Teilen-Menü abgebrochen
+    room.shared = 'Bitte den Code sagen';
+  }
+  renderLobby();
+  setTimeout(() => { if (room.shared) { room.shared = null; if (state === 'lobby' && !client) renderLobby(); } }, 2500);
+}
+async function openPhones() {
+  if (client) return;
+  remoteInfo = room.code ? { ...room } : {};
+  input.setLobby(false);
+  remoteChanged();
+  document.getElementById('remote-close')?.focus();
+  const r = await openRoom();
+  if (remoteInfo) remoteInfo = { ...r };
   remoteChanged();
 }
 function closePhones() {
@@ -404,9 +554,16 @@ function netSync() {
   const screen = state === 'game' || state === 'end' ? state : 'lobby';
   const base = {
     screen, lives: screen === 'lobby' ? prefs.lives : game.settings.lives, ff: screen === 'lobby' ? prefs.ff : game.settings.friendlyFire,
-    mission: screen === 'lobby' ? missionPick : game.missionIndex, reached: prefs.reached, paused, gen,
-    seats: seats.map((s) => s && { device: s.device, view: s.view ? remote.pads[phoneSlot(s.device)]?.kind || 'pc' : null }),
+    mission: screen === 'lobby' ? missionPick : game.missionIndex, reached: prefs.reached, paused, away, gen,
+    seats: seats.map((s) => s && {
+      device: s.device, view: s.view ? remote.pads[phoneSlot(s.device)]?.kind || 'pc' : null, ready: !!s.view && readyPads[phoneSlot(s.device)],
+    }),
   };
+  const at = simTime();
+  const acks = () => seats.map((s) => {
+    const a = s?.view && remote.pads[phoneSlot(s.device)]?.ack;
+    return a ? [a.n, Math.max(0, at - a.at)] : null;
+  });
   let snap = null;
   for (const k of views) {
     const session = remote.pads[k].session;
@@ -421,9 +578,9 @@ function netSync() {
     if (screen === 'lobby' || !game) { c.mission = ''; continue; }
     const key = `${gen}:${game.missionIndex}:${game.tilesVersion}`; // eine Wiederholung zählt tilesVersion hoch
     if (key !== c.mission) {
-      if (remote.send(k, encodeMission(game, { seq: ++seq, gen, at: now, paused }))) { c.mission = key; c.snapAt = now; }
+      if (remote.send(k, encodeMission(game, { seq: ++seq, gen, at, paused, acks: acks() }))) { c.mission = key; c.snapAt = now; }
     } else if (now - c.snapAt >= (paused || screen === 'end' ? SNAP_PAUSED_MS : SNAP_MS)) {
-      snap ||= encodeSnapshot(game, { seq: ++seq, gen, at: now, paused });
+      snap ||= encodeSnapshot(game, { seq: ++seq, gen, at, paused, acks: acks() });
       remote.sendSnap(k, snap);
       // Takt halten, auch wenn die Bilder nicht genau passen
       c.snapAt = now - c.snapAt > 3 * SNAP_MS ? now : c.snapAt + SNAP_MS;
@@ -434,7 +591,7 @@ function netSync() {
 // Verdeckter Tab: requestAnimationFrame steht, dann treibt ein Worker die Simulation weiter
 let ticker = null;
 function updateTicker() {
-  const need = !client && document.hidden && viewSlots().length > 0;
+  const need = !client && !coarse.matches && document.hidden && viewSlots().length > 0; // am Handy steht im Hintergrund alles
   if (need === !!ticker) return;
   if (!need) { ticker(); ticker = null; return; }
   const tick = () => {
@@ -456,7 +613,7 @@ function updateTicker() {
 }
 
 /* ---------- Mitspieler (dieses Gerät hat nur Bild, Ton und Eingabe) ---------- */
-const emptyLobby = () => ({ screen: 'lobby', seat: null, seats: [null, null, null, null], lives: 3, ff: false, mission: 0, reached: 0, paused: false, gen: 0 });
+const emptyLobby = () => ({ screen: 'lobby', seat: null, seats: [null, null, null, null], lives: 3, ff: false, mission: 0, reached: 0, paused: false, away: false, gen: 0 });
 
 function showJoin(model) {
   joinModel = model;
@@ -469,14 +626,14 @@ function joinRoom(raw) {
   if (!code) { showJoin({ state: 'enter', code: String(raw ?? '').slice(0, 12), error: 'Der Code hat fünf Zeichen. Er enthält keine 0, O, 1 oder I.' }); return; }
   if (client) dropClient();
   if (remoteInfo) closePhones();
-  remote?.close();
+  closeRoom();
   seats = [null, null, null, null];
   choosing = null;
-  autoSeated.clear();
   try { history.replaceState(null, '', `#raum-${code}`); } catch { /* sandbox */ }
   const c = client = {
     code, kind: coarse.matches ? 'phone' : 'pc', lobby: emptyLobby(), link: null, live: false,
-    buffer: createSnapshotBuffer(), clock: createClock(), queue: [], latch: {}, cleared: null, sender: null, lobbySig: '', wake: null,
+    buffer: createSnapshotBuffer(), clock: createClock(), queue: [], cleared: null, sender: null, lobbySig: '',
+    own: createPredictor(), ready: false, n: 0, shots: 0, mines: 0, prev: {}, sentAt: 0,
   };
   enterLobby();
   showJoin({ state: 'connecting', code });
@@ -485,12 +642,11 @@ function joinRoom(raw) {
     onMessage: (msg) => { if (client === c) onHostMessage(msg); },
     onStatus: (status, text) => { if (client === c) onLinkStatus(status, text); },
   });
-  c.sender = setInterval(sendInput, INPUT_MS);
+  c.sender = setInterval(heartbeat, 100);
 }
 
 function dropClient() {
   clearInterval(client.sender);
-  client.wake?.release?.().catch(() => {});
   client.link.close();
   client = null;
 }
@@ -500,18 +656,20 @@ function leaveRoom(error) {
   if (client) dropClient();
   try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandbox */ }
   joinModel = null;
-  enterLobby();
+  if (coarse.matches) { game = null; paused = false; ui.pause(null); ui.end(null); ui.cleared(null); ui.failed(null); ui.briefingFrame(-1); enterHome(); } else enterLobby();
   showJoin(error ? { state: 'error', code, error } : null);
 }
 
 function onLinkStatus(status, text) {
   if (status === 'error') { leaveRoom(text); return; }
-  if (status === 'lost') { showJoin({ state: 'connecting', code: client.code }); return; }
+  if (status === 'lost') { showJoin({ state: 'connecting', code: client.code, again: true, away: client.lobby.away }); return; }
   // (neu) verbunden: alles Alte verwerfen, der Gastgeber schickt den Stand frisch
   client.buffer.reset();
   client.clock.reset();
   client.queue.length = 0;
   client.lobbySig = '';
+  client.own.reset();
+  if (client.ready) client.link.send({ t: 'ready', on: true });
   if (game) game.gen = -1;
 }
 
@@ -519,12 +677,13 @@ function onHostMessage(msg) {
   const now = performance.now();
   if (msg.t === 's') {
     const s = decodeSnapshot(msg);
-    if (s && client.buffer.push(s)) client.clock.sample(s.at, now);
+    if (s && client.buffer.push(s)) { client.clock.sample(s.at, now); compare(s, now); }
   } else if (msg.t === 'mission') {
     const m = decodeMission(msg);
     if (!m) return;
     client.buffer.push(m.snap);
     client.clock.sample(m.snap.at, now);
+    compare(m.snap, now);
     client.queue.push({ at: m.snap.at, mission: m });
   } else if (msg.t === 'ev') {
     const e = decodeEvents(msg);
@@ -536,9 +695,16 @@ function onHostMessage(msg) {
   if (client && client.queue.length > 400) client.queue.splice(0, 200);
 }
 
+// Eigenen Panzer mit dem Stand des Gastgebers vergleichen
+function compare(snap, now) {
+  if (client.lobby.seat !== null) client.own.correct(snap, client.lobby.seat, now);
+}
+
 // Dem Bildschirm des Gastgebers folgen
 function applyHostLobby(l) {
+  if (l.seat !== client.lobby.seat) client.own.reset();
   client.lobby = l;
+  client.link.away = l.away;
   client.live = true;
   const sig = JSON.stringify(l);
   if (sig === client.lobbySig) return;
@@ -553,7 +719,7 @@ function applyHostLobby(l) {
   }
   showJoin(null);
   if (l.screen === 'game') {
-    if (state === 'game') clientPause(l.paused);
+    if (state === 'game') { clientPause(l.paused); if (paused) showPause(); }
     else if (game) { ui.end(null); clientGame(); }
   } else if (l.screen === 'end' && state !== 'end' && game) clientEnd();
 }
@@ -568,11 +734,10 @@ function clientEnd() {
 function clientGame() {
   setState('game');
   renderer.setMode('game');
-  scrollTo(0, 0);
+  document.getElementById('ui').scrollTo(0, 0);
   document.activeElement?.blur();
   paused = false;
   clientPause(client.lobby.paused);
-  navigator.wakeLock?.request('screen').then((w) => { if (client) client.wake = w; }).catch(() => {});
 }
 function clientPause(v) {
   if (v === paused) return;
@@ -606,40 +771,67 @@ function clientTimeline(t) {
       if (e.type === 'missionclear' && item.cleared) client.cleared = { label: missionName(e.index), ...item.cleared };
     }
     if (t - item.at > 1500) continue; // Tab war verdeckt: kein Geknatter nachholen
-    renderer.handleEvents(item.events, game);
-    if (unlocked) audio.handleEvents(item.events);
+    // eigene Schüsse hat dieses Gerät schon beim Drücken gezeigt
+    const own = client.lobby.seat;
+    const events = item.events.filter((e) => !(e.type === 'fire' && e.owner.kind === 'p' && e.owner.id === own && client.own.already()));
+    renderer.handleEvents(events, game);
+    buzz(events);
+    if (unlocked) audio.handleEvents(events);
     for (const e of item.events) if (e.type === 'missionfail') ui.failed({ left: e.left });
   }
 }
 
-function sendInput() {
+const REST = { mx: 0, my: 0, aim: null, autoAim: false, fire: false, mine: false };
+const r3 = (v) => Math.round(v * 1000) / 1000;
+function sendInput(inp, now = performance.now()) {
   if (!client?.live) return;
+  client.sentAt = now;
+  client.own.sent(++client.n, now);
+  client.link.sendFast({
+    t: 'in', n: client.n, mx: r3(inp.mx), my: r3(inp.my), aim: inp.aim === null ? null : r3(inp.aim), autoAim: !!inp.autoAim,
+    fire: !!inp.fire && !inp.tap, mine: !!inp.mine, fc: client.shots, mc: client.mines,
+  });
+}
+// Lebenszeichen, wenn gerade keine Bilder laufen (Aufstellung, Pause, verdeckt)
+function heartbeat() {
+  if (client?.live && performance.now() - client.sentAt > 300) sendInput(REST);
+}
+
+// Eingabe einmal je Bild lesen; was sich plötzlich ändert, geht sofort hinaus
+function clientInput(now) {
   const seat = client.lobby.seat;
-  let inp = { mx: 0, my: 0, aim: null, autoAim: true, fire: false, mine: false };
-  if (seat !== null && !paused && !document.hidden && state === 'game') {
-    inp = input.read('own', seat);
-    inp.fire ||= !!client.latch.fire;
-    inp.mine ||= !!client.latch.mine;
-  }
-  client.latch = {};
-  client.link.send({ t: 'in', ...inp });
+  const inp = seat !== null && !paused && !document.hidden && state === 'game' ? input.read('own', seat) : REST;
+  const was = client.prev;
+  const shot = !!inp.tap || (inp.fire && !was.fire), mine = inp.mine && !was.mine;
+  if (shot) client.shots++;
+  if (mine) client.mines++;
+  const sudden = shot || mine || inp.fire !== !!was.fire || inp.mine !== !!was.mine
+    || Math.hypot(inp.mx - (was.mx || 0), inp.my - (was.my || 0)) > 0.35;
+  client.prev = inp;
+  if (state === 'game' && !paused && (sudden || now - client.sentAt >= INPUT_MS - 3)) sendInput(inp, now);
+  return inp;
 }
 
 function clientFrame() {
-  const t = client.clock.play(performance.now());
+  const now = performance.now();
+  const inp = clientInput(now);
+  const t = client.clock.play(now);
   if (t === null) return;
   clientTimeline(t);
   if (!game || state !== 'game') return;
   client.buffer.sample(t, game);
   if (client.cleared && game.phase === 'cleared') { ui.cleared(client.cleared); client.cleared = null; }
   const seat = client.lobby.seat;
-  const own = seat === null ? null : game.players[seat];
-  if (own && !paused) {
-    // kurze Tipper nicht verschlucken, eigener Turm folgt sofort
-    const now = input.read('own', seat);
-    if (now.fire) client.latch.fire = true;
-    if (now.mine) client.latch.mine = true;
-    if (now.aim !== null && own.alive) own.aim = now.aim;
+  if (seat === null || !game.players[seat]) return;
+  // der eigene Panzer wartet nicht auf den Gastgeber
+  const latest = client.buffer.latest;
+  const shots = client.own.advance(game, inp, paused || latest?.g !== game.gen || latest?.m !== game.missionIndex ? 'halt' : latest.phase, now);
+  client.own.show(game, seat, client.clock.delay);
+  if (!client.own.active && inp.aim !== null && !paused) game.players[seat].aim = inp.aim;
+  if (shots.length) {
+    renderer.handleEvents(shots, game);
+    buzz(shots);
+    if (unlocked) audio.handleEvents(shots);
   }
 }
 
@@ -664,7 +856,7 @@ function syncPhones() {
 /* ---------- Menüführung mit dem Gamepad ---------- */
 const padPrev = [];
 function focusables() {
-  const layer = joinModel ? '#join' : remoteInfo ? '#remote' : paused ? '#pause' : state === 'end' ? '#end' : state === 'lobby' ? '#lobby' : null;
+  const layer = joinModel ? '#join' : remoteInfo ? '#remote' : state === 'home' ? '#home' : paused ? '#pause' : state === 'end' ? '#end' : state === 'lobby' ? '#lobby' : null;
   if (!layer) return [];
   return [...document.querySelectorAll(`${layer} button`)].filter((b) => !b.disabled && b.offsetParent !== null);
 }
@@ -764,7 +956,7 @@ function frame(t) {
     if (state === 'game' && !paused && unlocked) sound();
   } else if (state === 'game' && !paused) {
     hostAdvance(dt, 5);
-  } else if (state === 'lobby') {
+  } else if (state === 'lobby' || state === 'home') {
     // Gamepads und Handys kommen und gehen
     const sig = `${gamepads().map((p) => (p ? p.index : '')).join()}|${phonePads().join()}`;
     if (sig !== lastSig) { lastSig = sig; remoteChanged(); }
@@ -804,8 +996,18 @@ function boot() {
       seats[i] = null;
       lobbyChanged();
     },
-    kickoff: () => { if (!client && seats.some((s) => s && s.device !== 'bot')) start(); },
+    kickoff: () => {
+      goWide();
+      if (client) { // beim Mitspieler heißt der Knopf "Bereit"
+        client.ready = !client.ready;
+        client.link.send({ t: 'ready', on: client.ready });
+        renderLobby();
+      } else if (seats.some((s) => s && s.device !== 'bot')) start();
+    },
     phones: openPhones,
+    share,
+    homeOpen, homeSolo, homeBack,
+    touchMode: () => { prefs.touch = prefs.touch === 'tap' ? 'sticks' : 'tap'; save(); input.setTouchMode(prefs.touch); showPause(); },
     remoteClose: closePhones,
     pause: () => togglePause(true),
     resume: () => togglePause(false),
@@ -833,7 +1035,10 @@ function boot() {
     screenToField: (x, y) => renderer.screenToField(x, y),
     getPlayer: (id) => game?.players[id] ?? null,
     touchContainer: touchLayer,
+    toStage,
   });
+  input.setTouchMode(prefs.touch);
+  if (coarse.matches) document.body.dataset.phone = '';
   input.onJoin(onJoin);
   input.onPause(() => togglePause());
 
@@ -842,13 +1047,20 @@ function boot() {
     if (state === 'game' && (e.key === 'Escape' || e.code === 'KeyP')) togglePause();
     else if (e.key === 'Escape' && (remoteInfo || joinModel || choosing != null)) back();
   });
-  addEventListener('resize', () => { renderer.resize(); if (state === 'lobby') renderLobby(); else placeBar(); });
+  addEventListener('resize', () => { turnStage(); renderer.resize(); if (state === 'lobby') renderLobby(); else if (state === 'home') placeRow(); else placeBar(); });
+  document.addEventListener('fullscreenchange', holdWide);
+  // Wischen vom Rand soll am Handy nicht zurückblättern
+  touchLayer.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   // Mit Mitspielern am eigenen Bild läuft es weiter, auch wenn dieses Fenster nicht vorn ist
   const autoPause = () => { if (!client && state === 'game' && !viewSlots().length) setPaused(true); };
   addEventListener('blur', autoPause);
   document.addEventListener('visibilitychange', () => {
-    if (client) { if (document.hidden) sendInput(); return; }
-    if (document.hidden) autoPause();
+    keepAwake();
+    if (client) { if (document.hidden) sendInput(REST); else client.link.wake(); return; }
+    // Gastgeber am Handy: im Hintergrund steht alles still, also Pause für alle und Bescheid sagen
+    away = document.hidden && coarse.matches && !!room.code;
+    if (document.hidden) { if (away) setPaused(true); else autoPause(); } else remote?.wake();
+    netSync();
     updateTicker();
   });
   // Neuladen oder Schließen: Mitspieler behalten ihren Platz, der Gastgeber sagt Bescheid
@@ -865,6 +1077,7 @@ function boot() {
 
   const joinCode = parseJoinHash(location.hash);
   if (joinCode) joinRoom(joinCode);
+  else if (coarse.matches) enterHome();
   else enterLobby();
   requestAnimationFrame(frame);
 
@@ -873,6 +1086,8 @@ function boot() {
     get state() { return state; },
     get client() { return client && { code: client.code, seat: client.lobby.seat, lobby: client.lobby }; },
     get remote() { return remote; },
+    get room() { return room; },
+    input,
     renderer,
     start,
     step(n = 1) {

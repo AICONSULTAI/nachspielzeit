@@ -13,7 +13,10 @@ export const DEVICES = {
 };
 
 export const DEADZONE = 0.18;
-export const STICK_RADIUS = 64; // Touch: Weg in CSS-Pixeln für volle Auslenkung
+export const STICK_RADIUS = 56; // Touch: Weg in CSS-Pixeln für volle Auslenkung
+export const TAP_MS = 230, TAP_PX = 12; // kürzer und ruhiger als das ist ein Tipp, auch links
+const STICK_SIDE = 0.45;         // so breit ist links die Zone für den Fahrdaumen
+const CANCEL = 0.9;              // Finger zurück auf den eigenen Panzer gezogen: kein Schuss
 
 // Tasten, die das Spiel benutzt. Nur für diese wird preventDefault gerufen, und nur wenn aktiv.
 const KEYMAP = {
@@ -101,6 +104,7 @@ const TOUCH_CSS = `
 .nsz-touch .nsz-stick{position:absolute;left:0;top:0;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;
   border:2px solid rgba(243,246,238,.6);background:rgba(16,35,59,.38);display:none;pointer-events:none}
 .nsz-touch .nsz-stick.on{display:block}
+.nsz-touch .nsz-stick.rest{display:block;opacity:.45}
 .nsz-touch .nsz-knob{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px 0 0 -29px;border-radius:50%;
   background:rgba(243,246,238,.75)}
 .nsz-touch .nsz-mine{position:absolute;right:18px;bottom:18px;width:76px;height:76px;min-width:64px;min-height:64px;border-radius:50%;
@@ -120,10 +124,13 @@ function isCoarsePointer() {
   }
 }
 
+const TOUCH_LABELS = { move: 'Linker Daumen', aim: 'Finger aufs Feld', fire: 'Tippen oder loslassen', mine: 'Mine-Knopf' };
+const STICK_LABELS = { move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' };
+
 /** Beschriftung für einen Mitspieler mit eigenem Bild: kind 'phone' | 'pc', Platz 0..3. */
 export function viewLabels(kind, i) {
   return kind === 'phone'
-    ? { name: `Handy ${i + 1}`, move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' }
+    ? { name: `Handy ${i + 1}`, ...TOUCH_LABELS }
     : { name: `PC ${i + 1}`, move: 'WASD', aim: 'Maus', fire: 'Linke Taste', mine: 'Leertaste / rechte Taste' };
 }
 
@@ -133,11 +140,14 @@ export function viewLabels(kind, i) {
  * createInput({ screenToField, getPlayer, touchContainer?, touchEnabled? })
  * screenToField(clientX, clientY) -> {x, y} in Feldkoordinaten.
  * getPlayer(playerId) -> {x, y} | null.
- * touchContainer: Element, in dem die zwei Sticks und der Mine-Knopf entstehen (nur bei Touch).
+ * touchContainer: Element, in dem Stick und Mine-Knopf entstehen (nur bei Touch).
+ * toStage(clientX, clientY) -> {x, y}: Bildschirmpunkt in Pixeln der Bühne (sie kann am hochkant gehaltenen Handy gedreht sein).
+ * Touch gibt es in zwei Arten: 'tap' (auf das Feld tippen schießt dorthin, halten und ziehen zielt, loslassen schießt)
+ * und 'sticks' (rechter Stick zielt, halten schießt).
  */
-export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled } = {}) {
+export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled, toStage = (x, y) => ({ x, y }) } = {}) {
   const down = new Set();                          // gehaltene KeyboardEvent.code
-  const mouse = { left: false, right: false, known: false, x: 0, y: 0 };
+  const mouse = { left: false, right: false, known: false, x: 0, y: 0, hit: false };
   const joinCbs = [];
   const pauseCbs = [];
   const prevFire = {};                             // Flanken-Erkennung pro Gerät
@@ -155,10 +165,10 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   let touchEnabledFlag = touchEnabled === undefined ? (!!touchContainer && isCoarsePointer()) : !!touchEnabled;
   const touchVisible = () => !!touchContainer && touchEnabledFlag;
   const sticks = {
-    left: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null },
+    left: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, at: 0, far: 0 },
     right: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, lastAim: null },
   };
-  const touch = { mineId: null, mineEl: null, root: null };
+  const touch = { mode: 'tap', mineId: null, mineEl: null, root: null, aimId: null, point: null, shot: false, seat: null, driven: false };
 
   function emitJoin(deviceId) {
     if (!lobby) return;
@@ -172,7 +182,9 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     sticks.left.id = null;
     sticks.right.id = null;
     sticks.right.lastAim = null;
-    touch.mineId = null;
+    mouse.hit = false;
+    touch.mineId = touch.aimId = null;
+    touch.shot = false;
     drawTouch();
   }
 
@@ -204,7 +216,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     if (disposed) return;
     if (e.pointerType === 'mouse') {
       lastUsed = 'mouse';
-      if (e.button === 0) mouse.left = true;
+      if (e.button === 0) mouse.left = mouse.hit = true;
       if (e.button === 2) mouse.right = true;
       if (e.button === 0 && lobby && isJoinSurface(e.target)) emitJoin('mouse');
     }
@@ -288,7 +300,9 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       if (!s.el) continue;
       const on = s.id !== null;
       s.el.classList.toggle('on', on);
-      if (!on) continue;
+      // ruhender Stick zeigt, wo gefahren wird (Lage in der Style-Datei)
+      s.el.classList.toggle('rest', !on && side === 'left' && !touch.driven);
+      if (!on) { s.el.style.left = s.el.style.top = s.knob.style.transform = ''; continue; }
       s.el.style.left = s.ax + 'px';
       s.el.style.top = s.ay + 'px';
       // Knopf innerhalb des Kreises begrenzen
@@ -298,6 +312,10 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       s.knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
     }
   }
+
+  // Uhrzeit der Berührung selbst, nicht der Verarbeitung: zählt auch an langsamen Handys richtig
+  const stamp = (e) => e.timeStamp || 0;
+  function aimAt(x, y) { touch.point = screenToField(x, y); }
 
   function onTouchDown(e) {
     if (disposed || e.pointerType !== 'touch' || !touchVisible()) return;
@@ -309,50 +327,84 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       return;
     }
     if (!active) return;
-    const rect = touchContainer.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const side = x < rect.width / 2 ? 'left' : 'right';
+    const { x, y } = toStage(e.clientX, e.clientY);
+    const width = touchContainer.clientWidth || touchContainer.getBoundingClientRect().width;
+    const tapping = touch.mode === 'tap';
+    let side = x < width * (tapping ? STICK_SIDE : 0.5) ? 'left' : 'right';
+    // fährt der linke Daumen schon, zielt jeder weitere Finger, auch links
+    if (tapping && side === 'left' && sticks.left.id !== null) side = 'right';
+    if (tapping && side === 'right') {
+      if (touch.aimId !== null) return;
+      touch.aimId = e.pointerId;
+      aimAt(x, y);
+      e.preventDefault();
+      return;
+    }
     const s = sticks[side];
     if (s.id !== null) return;
     s.id = e.pointerId;
     s.ax = s.x = x;
     s.ay = s.y = y;
+    s.at = stamp(e);
+    s.far = 0;
     drawTouch();
     e.preventDefault();
   }
   function onTouchMove(e) {
     if (e.pointerType !== 'touch') return;
+    const { x, y } = toStage(e.clientX, e.clientY);
+    if (touch.aimId === e.pointerId) { aimAt(x, y); return; }
     for (const side of ['left', 'right']) {
       const s = sticks[side];
-      if (s.id === e.pointerId) {
-        const rect = touchContainer.getBoundingClientRect();
-        s.x = e.clientX - rect.left;
-        s.y = e.clientY - rect.top;
-        drawTouch();
-      }
+      if (s.id !== e.pointerId) continue;
+      s.x = x;
+      s.y = y;
+      const d = Math.hypot(x - s.ax, y - s.ay);
+      s.far = Math.max(s.far, d);
+      if (side === 'left' && d > STICK_RADIUS / 2) touch.driven = true;
+      // läuft der Daumen weiter, wandert der Stick mit: Umkehren greift sofort
+      const over = d - STICK_RADIUS * 1.2;
+      if (over > 0) { s.ax += (x - s.ax) / d * over; s.ay += (y - s.ay) / d * over; }
+      drawTouch();
     }
   }
   function onTouchUp(e) {
     if (e.pointerType !== 'touch') return;
+    const lifted = e.type !== 'pointercancel';
+    if (touch.aimId === e.pointerId) {
+      touch.aimId = null;
+      const p = touch.point && touch.seat !== null ? getPlayer(touch.seat) : null;
+      const back = p && Math.hypot(touch.point.x - p.x, touch.point.y - p.y) < CANCEL;
+      if (lifted && !back) touch.shot = true;
+    }
     for (const side of ['left', 'right']) {
       const s = sticks[side];
-      if (s.id === e.pointerId) {
-        s.id = null;
-        if (side === 'right') s.lastAim = null;
+      if (s.id !== e.pointerId) continue;
+      s.id = null;
+      if (side === 'right') s.lastAim = null;
+      else if (touch.mode === 'tap' && lifted && active && s.far < TAP_PX && stamp(e) - s.at < TAP_MS) { // kurz angetippt statt gefahren
+        aimAt(s.x, s.y);
+        touch.shot = true;
       }
     }
     if (touch.mineId === e.pointerId) touch.mineId = null;
     drawTouch();
   }
 
-  function touchInput() {
+  function touchInput(playerId = null) {
+    if (playerId !== null) touch.seat = playerId;
     const L = sticks.left;
     const R = sticks.right;
     let mx = 0, my = 0;
     if (L.id !== null) {
       const v = radialDeadzone((L.x - L.ax) / STICK_RADIUS, (L.y - L.ay) / STICK_RADIUS);
       mx = v.x; my = v.y;
+    }
+    const mine = touch.mineId !== null;
+    if (touch.mode === 'tap') {
+      const p = touch.point && playerId !== null ? getPlayer(playerId) : null;
+      const tap = touch.shot;
+      return { mx, my, aim: p ? angleBetween(p.x, p.y, touch.point.x, touch.point.y) : null, autoAim: false, fire: tap, tap, mine };
     }
     let aim = null;
     const fire = R.id !== null;               // Halten schießt, Loslassen nicht
@@ -361,7 +413,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       if (v.x !== 0 || v.y !== 0) R.lastAim = Math.atan2(v.y, v.x);
       aim = R.lastAim;
     }
-    return { mx, my, aim, autoAim: aim === null, fire, mine: touch.mineId !== null };
+    return { mx, my, aim, autoAim: aim === null, fire, mine };
   }
 
   // ----- Gamepads -----
@@ -438,17 +490,20 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
           up: keyHeld('mouse', 'up'), down: keyHeld('mouse', 'down'),
         };
         const v = vectorFromKeys(kb);
+        const hit = mouse.hit;                       // auch ein Klick, der kürzer war als ein Bild
+        mouse.hit = false;
         let aim = null;
         if (mouse.known) {
           const p = getPlayer(playerId);
           if (p) {
-            const f = screenToField(mouse.x, mouse.y);
+            const at = toStage(mouse.x, mouse.y);
+            const f = screenToField(at.x, at.y);
             aim = angleBetween(p.x, p.y, f.x, f.y);
           }
         }
         return {
           mx: v.mx, my: v.my, aim, autoAim: aim === null,
-          fire: mouse.left, mine: mouse.right || keyHeld('mouse', 'mine'),
+          fire: mouse.left || hit, ...(hit && !mouse.left ? { tap: true } : {}), mine: mouse.right || keyHeld('mouse', 'mine'),
         };
       }
       case 'arrows':
@@ -459,8 +514,12 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
         });
         return { mx: v.mx, my: v.my, aim: null, autoAim: true, fire: keyHeld(deviceId, 'fire'), mine: keyHeld(deviceId, 'mine') };
       }
-      case 'touch':
-        return touchVisible() ? touchInput() : neutral();
+      case 'touch': {
+        if (!touchVisible()) return neutral();
+        const t = touchInput(playerId);
+        touch.shot = false;                          // ein Schuss je Tipp
+        return t;
+      }
       case 'bot':
         return neutral(); // Bots: ai.js botInput
       default: {
@@ -477,26 +536,30 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     }
   }
 
-  /** Punkt auf dem Feld, auf den dieses Gerät zeigt (nur Maus), sonst null. */
+  /** Punkt auf dem Feld, auf den dieses Gerät zeigt (Maus oder Finger), sonst null. strong: der Finger zielt gerade. */
   function pointerFor(deviceId) {
-    if (deviceId === 'own') return pointerFor(lastUsed ?? (touchVisible() || padStates[0] ? '' : 'mouse'));
-    return deviceId === 'mouse' && mouse.known ? screenToField(mouse.x, mouse.y) : null;
+    if (deviceId === 'own') return pointerFor(lastUsed ?? (touchVisible() ? 'touch' : padStates[0] ? '' : 'mouse'));
+    if (deviceId === 'touch') return touch.mode === 'tap' && touch.point ? { ...touch.point, strong: touch.aimId !== null } : null;
+    if (deviceId !== 'mouse' || !mouse.known) return null;
+    const { x, y } = toStage(mouse.x, mouse.y);
+    return screenToField(x, y);
   }
 
   function labels(deviceId) {
+    const touchLabels = touch.mode === 'tap' ? TOUCH_LABELS : STICK_LABELS;
     const L = {
       mouse: { name: 'Maus & WASD', move: 'WASD', aim: 'Maus', fire: 'Linke Taste', mine: 'Leertaste / rechte Taste' },
       arrows: { name: 'Pfeiltasten', move: 'Pfeiltasten', aim: 'Automatisch', fire: 'Enter', mine: 'Rechte Umschalt' },
       ijkl: { name: 'IJKL', move: 'I J K L', aim: 'Automatisch', fire: 'O', mine: 'U' },
-      touch: { name: 'Touchscreen', move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' },
+      touch: { name: 'Touchscreen', ...touchLabels },
       bot: { name: 'Bot', move: 'KI', aim: 'KI', fire: 'KI', mine: 'KI' },
       own: touchVisible()
-        ? { name: 'Dieses Gerät', move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' }
+        ? { name: 'Dieses Gerät', ...touchLabels }
         : { name: 'Dieses Gerät', move: 'WASD / Pfeiltasten', aim: 'Maus', fire: 'Linke Taste / Enter', mine: 'Leertaste / rechte Taste' },
     };
     for (let i = 0; i < 4; i++) {
       L['pad' + i] = { name: `Controller ${i + 1}`, move: 'Linker Stick', aim: 'Rechter Stick', fire: 'RT oder A', mine: 'LT oder B' };
-      L['phone' + i] = { name: `Handy ${i + 1}`, move: 'Linker Daumen', aim: 'Rechter Daumen', fire: 'Rechts halten', mine: 'Mine-Knopf' };
+      L['phone' + i] = { name: `Handy ${i + 1}`, ...STICK_LABELS };
     }
     // Mitspieler mit eigenem Bild heißen nach ihrem Gerät
     const m = /^phone([0-3])$/.exec(deviceId || '');
@@ -545,6 +608,12 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     setTouchEnabled(on) {
       touchEnabledFlag = !!on;
       drawTouch();
+    },
+    /** 'tap' oder 'sticks', siehe oben. */
+    setTouchMode(mode) {
+      touch.mode = mode === 'sticks' ? 'sticks' : 'tap';
+      touch.point = null;
+      releaseAll();
     },
     /** Entfernt alle Listener und das Touch-DOM. */
     dispose() {

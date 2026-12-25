@@ -391,20 +391,32 @@ function updateAim(game, p, inp, dt) {
   p.aim = turnTo(p.aim, want, AUTO_TURN * dt);
 }
 
-function updatePlayer(game, p, inp, dt) {
-  if (!p.alive) return;
+// Fahren, zielen und die Frage, ob jetzt ein Schuss fällt. Auch die Vorhersage am Gerät eines Mitspielers rechnet damit.
+export function steerPlayer(game, p, inp, dt, phase, shells) {
   if (p.cooldown > 0) p.cooldown -= dt;
   drive(p, inp?.mx || 0, inp?.my || 0, PLAYER_SPEED, PLAYER_TURN, dt);
   move(game, p, dt);
   updateAim(game, p, inp, dt);
+  if (phase !== 'play') return false;
+  const fire = !!inp?.fire;
+  const shot = fire && p.cooldown <= (p.fireHeld ? 0 : FIRE_HOLD - FIRE_TAP) && shells < MAX_SHELLS;
+  if (shot) { p.cooldown = FIRE_HOLD; p.stun = STUN; } // Dauerfeuer langsamer als schnelles Tippen
+  p.fireHeld = fire;
+  return shot;
+}
+/** Steckt das Rohr nicht im Klotz? Dann Startpunkt des Geschosses, sonst null. */
+export function muzzlePoint(game, p) {
+  const cos = Math.cos(p.aim), sin = Math.sin(p.aim);
+  return muzzleBlocked(game, p.x, p.y, cos, sin, MUZZLE) ? null : { x: p.x + cos * MUZZLE, y: p.y + sin * MUZZLE };
+}
+
+function updatePlayer(game, p, inp, dt) {
+  if (!p.alive) return;
+  if (steerPlayer(game, p, inp, dt, game.phase, countShells(game, 'p', p.id))) shoot(game, 'p', p, p.aim, false, PLAYER_BOUNCES);
   if (game.phase !== 'play') return;
-  const fire = !!inp?.fire, mine = !!inp?.mine;
-  if (fire && p.cooldown <= (p.fireHeld ? 0 : FIRE_HOLD - FIRE_TAP) && countShells(game, 'p', p.id) < MAX_SHELLS) {
-    shoot(game, 'p', p, p.aim, false, PLAYER_BOUNCES);
-    p.cooldown = FIRE_HOLD; // Dauerfeuer langsamer als schnelles Tippen
-  }
+  const mine = !!inp?.mine;
   if (mine && !p.mineHeld && dropMine(game, 'p', p.id, p.x, p.y)) p.stun = STUN * 2;
-  p.fireHeld = fire; p.mineHeld = mine;
+  p.mineHeld = mine;
 }
 
 function updateEnemy(game, e, dt) {

@@ -9,9 +9,9 @@ stehen und kleine Spielzeugpanzer fahren. Wenig Teile, viel Licht. Keine Gesicht
   Doppelspur.
 - **Rand:** Holzleiste rundum, etwas höher als der Boden. Dahinter nur ruhige, weiche Fläche (Creme `#f4e8d2` nach
   `#e0c79c`), keine Gegenstände.
-- **Holzblock (1):** Würfel, 1 Kachel, Höhe 0,9, kleine runde Fase, Jahresringe/Maserung, `#c98f52` mit leichter Schwankung je
-  Klotz. **Hoher Block (4):** zwei gestapelte Klötze, Höhe 1,7, oberer etwas heller.
-- **Kork (2):** heller Kork `#dfb47a` mit dunklen Sprenkeln, gleiche Form, Höhe 0,9. Muss sich auf den ersten Blick
+- **Holzblock (1):** Würfel, 1 Kachel, kleine runde Fase, Jahresringe/Maserung, `#c98f52` mit leichter Schwankung je
+  Klotz. Höhe je Klotz aus der Karte, in halben Klötzen, so entstehen Treppen und Türme.
+- **Kork (2):** heller Kork `#dfb47a` mit dunklen Sprenkeln, gleiche Form und Höhen. Muss sich auf den ersten Blick
   vom Holz unterscheiden.
 - **Loch (3):** rundes, dunkles Bohrloch mit hellem Rand, Tiefe spürbar.
 - **Panzer:** kompakte Spielzeugform. Zwei dunkelgraue Kettenkästen mit runden Enden, farbige Wanne dazwischen mit Fase,
@@ -25,7 +25,8 @@ stehen und kleine Spielzeugpanzer fahren. Wenig Teile, viel Licht. Keine Gesicht
   Wirkradius, damit man ihn lernt.
 - **X-Marke:** zwei gekreuzte Striche in Panzerfarbe, flach auf dem Boden, weiß umrandet bei Spielern.
 - **Licht:** eine warme Hauptlampe von links oben, weiche deutliche Schatten, helle Umgebung. Kein Nebel, kein starkes Bloom.
-- **Kamera:** fest, rund 60° von oben, wenig Perspektive, ganzes Feld immer im Bild.
+- **Kamera:** fest, 43° über der Tischebene, ohne Fluchtpunkt (orthografisch), ganzes Feld immer im Bild. Nur die
+  Aufstellung hat Perspektive.
 
 ## Oberfläche
 

@@ -108,6 +108,17 @@ describe('Spielstand hin und zurück', () => {
     assert.deepEqual(l.seats[1], { device: 'phone0', view: 'phone' });
     assert.equal(l.seats[3], null);
   });
+  test('bereit, kurz weg und die Quittungen für Eingaben kommen an', () => {
+    const l = decodeLobby(wire(encodeLobby({ seats: [{ device: 'touch' }, { device: 'phone0', view: 'phone', ready: true }, null, null], lives: 3, away: true })));
+    assert.equal(l.away, true);
+    assert.deepEqual([l.seats[0].ready, l.seats[1].ready], [undefined, true]);
+    const { game } = running(1);
+    const s = decodeSnapshot(wire(encodeSnapshot(game, { acks: [null, [17, 12.4], null, null] })));
+    assert.deepEqual(s.acks, [null, { n: 17, age: 12 }, null, null]);
+    assert.deepEqual(decodeSnapshot(wire(encodeSnapshot(game, {}))).acks, [null, null, null, null]);
+    assert.deepEqual(validateClientCommand({ t: 'ready', on: true, x: 1 }), { t: 'ready', on: true });
+    assert.equal(validateClientCommand({ t: 'ready', on: 1 }), null);
+  });
 });
 
 describe('Müll wird abgewiesen', () => {

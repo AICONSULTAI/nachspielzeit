@@ -7,10 +7,11 @@ import { W, H } from './sim.js';
 import { MISSIONS, heightsOf } from './levels.js';
 import { ENEMY_TYPES } from './types.js';
 
-export const SNAP_MS = 40;          // etwa 25 Stände pro Sekunde
+export const SNAP_MS = 33;          // etwa 30 Stände pro Sekunde, jedes zweite Bild
 export const SNAP_PAUSED_MS = 200;
 export const INPUT_MS = 33;
-export const INTERP_MS = 90;        // so weit läuft die Anzeige hinter dem Gastgeber
+export const INTERP_MS = 90;        // so weit läuft die Anzeige anfangs hinter dem Gastgeber, danach nach Güte der Leitung
+export const INTERP_MIN = 55, INTERP_MAX = 240;
 export const EXTRAPOLATE_MS = 100;  // höchstens so weit wird vorausgerechnet
 export const PHASES = ['briefing', 'play', 'cleared', 'failed', 'over', 'finale'];
 export const SCREENS = ['lobby', 'game', 'end'];
@@ -31,6 +32,7 @@ const vel = (v) => r2(num(v, -20, 20));
 // Leben: Infinity überlebt JSON als "inf"
 export const packLives = (v) => (v === Infinity || v === 'inf' ? 'inf' : int(v, 0, 99));
 export const unpackLives = (v) => (v === 'inf' ? Infinity : int(v, 0, 99));
+const ID = 1e9;
 const arr = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
 
 /** "#raum-ABCDE" → Code oder null. */
@@ -51,18 +53,19 @@ function packEnemy(e) {
 const packTally = (t) => ENEMY_TYPES.map((k) => int(t?.[k], 0, 9999));
 
 /** Laufendes Spiel → kompakte Nachricht. at = Uhr des Gastgebers in ms. */
-export function encodeSnapshot(game, { seq = 0, gen = 0, at = 0, paused = false } = {}) {
+// acks: je Platz [Nummer der letzten Eingabe, wie lange sie schon gilt in ms] oder null
+export function encodeSnapshot(game, { seq = 0, gen = 0, at = 0, paused = false, acks = null } = {}) {
   return {
     t: 's', n: seq, g: gen, at: Math.round(at), m: game.missionIndex, ph: Math.max(0, PHASES.indexOf(game.phase)),
     pt: r2(game.phaseT), tm: r2(game.time), pa: paused ? 1 : 0, l: packLives(game.lives), k: packTally(game.tally),
     p: game.players.map((p) => p && packPlayer(p)),
     e: game.enemies.map(packEnemy),
-    b: game.shells.slice(0, MAX.shells).map((b) => [b.id, posX(b.x), posY(b.y), vel(b.vx), vel(b.vy), b.owner.kind === 'p' ? 0 : 1, b.owner.id, b.rocket ? 1 : 0]),
+    b: game.shells.slice(0, MAX.shells).map((b) => [b.id, posX(b.x), posY(b.y), vel(b.vx), vel(b.vy), b.owner.kind === 'p' ? 0 : 1, b.owner.id, b.rocket ? 1 : 0, int(b.bounces, 0, 9), b.hops ? 1 : 0]),
     mn: game.mines.slice(0, MAX.mines).map((o) => [o.id, posX(o.x), posY(o.y), o.owner.kind === 'p' ? 0 : 1, o.owner.id, r2(num(o.fuse, 0, 10))]),
+    ...(acks?.some(Boolean) ? { a: acks.map((a) => a && [int(a[0], 0, ID), int(a[1], 0, 9999)]) } : {}),
   };
 }
 
-const ID = 1e9;
 const ownerOf = (kind, id) => ({ kind: kind === 0 ? 'p' : 'e', id: int(id, 0, ID) });
 
 function unpackPlayer(a, i) {
@@ -96,11 +99,12 @@ export function decodeSnapshot(msg) {
     enemies: arr(msg.e, MAX.enemies).map(unpackEnemy).filter(Boolean),
     shells: list(msg.b, MAX.shells, (a) => ({
       id: int(a[0], 0, ID), x: num(a[1], 0, W), y: num(a[2], 0, H), vx: num(a[3], -20, 20), vy: num(a[4], -20, 20),
-      owner: ownerOf(a[5], a[6]), rocket: a[7] === 1,
+      owner: ownerOf(a[5], a[6]), rocket: a[7] === 1, bounces: int(a[8], 0, 9), hops: a[9] === 1 ? 1 : 0,
     })),
     mines: list(msg.mn, MAX.mines, (a) => ({
       id: int(a[0], 0, ID), x: num(a[1], 0, W), y: num(a[2], 0, H), owner: ownerOf(a[3], a[4]), fuse: num(a[5], 0, 10),
     })),
+    acks: [0, 1, 2, 3].map((i) => { const a = arr(msg.a, 4)[i]; return Array.isArray(a) && isNum(a[0]) ? { n: int(a[0], 0, ID), age: num(a[1], 0, 9999) } : null; }),
   };
 }
 
@@ -209,22 +213,36 @@ export function createSnapshotBuffer(size = 40) {
   };
 }
 
-/** Uhr des Gastgebers schätzen: kleinster Abstand (Empfang minus Absendung) der letzten Sekunden. */
-export function createClock(delay = INTERP_MS) {
-  let samples = [];
+/**
+ * Uhr des Gastgebers schätzen: kleinster Abstand (Empfang minus Absendung) der letzten Sekunden.
+ * Der Rückstand der Anzeige passt sich an: ruhige Leitung kurz, wacklige länger. Beides gleitet, nichts springt.
+ */
+export function createClock() {
+  let samples = [], base = null, delay = INTERP_MS, last = 0, want = INTERP_MS, min = 0;
+  function measure() {
+    min = Infinity;
+    for (const s of samples) if (s[1] < min) min = s[1];
+    if (samples.length < 20) return;
+    const late = samples.map((s) => s[1] - min).sort((a, b) => a - b);
+    want = clamp(SNAP_MS + 10 + late[Math.floor(late.length * 0.92)] * 1.15, INTERP_MIN, INTERP_MAX);
+  }
   return {
     sample(at, now) {
       samples.push([now, now - at]);
-      while (samples.length > 1 && (now - samples[0][0] > 3000 || samples.length > 90)) samples.shift();
+      while (samples.length > 1 && (now - samples[0][0] > 3000 || samples.length > 100)) samples.shift();
+      measure();
     },
     /** Zeitpunkt (Gastgeber-Uhr), der jetzt gezeigt werden soll, oder null. */
     play(now) {
       if (!samples.length) return null;
-      let min = Infinity;
-      for (const s of samples) if (s[1] < min) min = s[1];
-      return now - min - delay;
+      const dt = clamp(now - last, 0, 100);
+      last = now;
+      base = base === null || Math.abs(min - base) > 150 ? min : base + clamp(min - base, -dt * 0.06, dt * 0.06);
+      delay += clamp(want - delay, -dt * 0.03, dt * 0.12);
+      return now - base - delay;
     },
-    reset() { samples = []; },
+    get delay() { return delay; },
+    reset() { samples = []; base = null; delay = want = INTERP_MS; },
   };
 }
 
@@ -278,10 +296,10 @@ function cleanLobby(o) {
     seats: [0, 1, 2, 3].map((i) => {
       const s = o.seats?.[i];
       const d = device(s?.device);
-      return d ? { device: d, view: viewKind(s.view) } : null;
+      return d ? { device: d, view: viewKind(s.view), ...(s.ready === true ? { ready: true } : {}) } : null;
     }),
     ff: o.ff === true, mission: int(o.mission, 0, LAST_MISSION), reached: int(o.reached, 0, LAST_MISSION),
-    paused: o.paused === true, gen: int(o.gen, 0, ID),
+    paused: o.paused === true, away: o.away === true, gen: int(o.gen, 0, ID),
   };
 }
 export function encodeLobby(o) {
@@ -293,10 +311,10 @@ export function decodeLobby(msg) {
   return { ...cleanLobby(msg), lives: lives || 3 };
 }
 
-/** Bitten eines Mitspielers: { t:'pause', on } oder { t:'bye' }. Eingaben prüft validatePadMessage. */
+/** Bitten eines Mitspielers: { t:'pause', on }, { t:'ready', on } oder { t:'bye' }. Eingaben prüft validatePadMessage. */
 export function validateClientCommand(msg) {
   if (!isObj(msg)) return null;
   if (msg.t === 'bye') return { t: 'bye' };
-  if (msg.t === 'pause' && typeof msg.on === 'boolean') return { t: 'pause', on: msg.on };
+  if ((msg.t === 'pause' || msg.t === 'ready') && typeof msg.on === 'boolean') return { t: msg.t, on: msg.on };
   return null;
 }

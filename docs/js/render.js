@@ -44,7 +44,7 @@ export function createRenderer(canvas) {
   const effects = createEffects(scene);
 
   const insets = { top: 8, bottom: 8, left: 0, right: 0 };                              // Pixel, die Leiste und Knöpfe brauchen
-  let mode = 'lobby', lobby = { seats: [null, null, null, null] };
+  let mode = 'lobby', lobby = { seats: [null, null, null, null] }, rowY = null;   // rowY: Pixelhöhe der Panzerreihe in der Aufstellung
   let time = 0, width = 1280, height = 720, reduced = false, quality = 'auto', level = 0, disposed = false;
   let frameAcc = 0, frameN = 0, shake = 0, lastGame = null, vanished = new Set();
   const loaded = { mission: -1, ref: null, version: undefined, snapshot: null };
@@ -77,7 +77,7 @@ export function createRenderer(canvas) {
     camera.fov = fov; camera.aspect = aspect;
     camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist).add(v3);
     camera.lookAt(v3);
-    camera.setViewOffset(width, height, 0, height * (aspect < 1 ? 0.07 : 0.045), width, height);
+    camera.setViewOffset(width, height, 0, rowY === null ? height * (aspect < 1 ? 0.07 : 0.045) : height / 2 - rowY, width, height);
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
 
@@ -297,11 +297,11 @@ export function createRenderer(canvas) {
       if (next === 'lobby') showLobbyBoard(); else { loaded.mission = -1; for (const o of players) if (o) { o.x = null; o.v.root.visible = false; } }
       arrive.fill(0); pointers.fill(null); shake = 0; placeCamera();
     },
-    setLobby(o) { lobby = { seats: o.seats ?? lobby.seats }; },
+    // row: Höhe in Pixeln, auf der die Panzer stehen sollen (freier Platz zwischen Titel und Karten)
+    setLobby(o) { lobby = { seats: o.seats ?? lobby.seats }; if (o.row !== undefined) rowY = o.row; },
     loadMission, handleEvents, render,
     screenToField(cx, cy) {
-      const r = canvas.getBoundingClientRect();
-      ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+      ndc.set(cx / width * 2 - 1, -(cy / height) * 2 + 1);   // Pixel des Bilds selbst, auch wenn die Bühne gedreht ist
       ray.setFromCamera(ndc, camera);
       if (!ray.ray.intersectPlane(plane, hit)) return { x: W / 2, y: H / 2 };
       return { x: hit.x + W / 2, y: hit.z + H / 2 };

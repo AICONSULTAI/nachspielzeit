@@ -8,8 +8,10 @@ PC. Läuft im Browser, ohne Installation und ohne Build-Schritt.
 Ein Treffer, und der Panzer ist weg. Geschosse prallen einmal ab, Minen sprengen Kork, neun Panzerfarben kämpfen jede
 auf ihre Art. 100 Einsätze, die ersten 20 sind von Anfang an offen, der Rest nach Einsatz 20.
 
-Regeln und Ablauf folgen dem klassischen Panzer-Minispiel aus Wii Play. Das Projekt hat mit Nintendo nichts zu tun und
-enthält kein Material daraus: Name, Modelle, Felder, Musik und Texte sind für dieses Projekt entstanden.
+Regeln, Ablauf und Aufbau der Felder sind dem Panzer-Minispiel aus Wii Play eng nachempfunden: Mauern, Feindpanzer und
+Reihenfolge der festen Einsätze richten sich danach, die Startplätze sind auf vier Personen erweitert. Das Projekt hat mit
+Nintendo nichts zu tun und enthält keine Dateien daraus: Name, Modelle, Oberflächen, Musik und Texte sind für dieses
+Projekt entstanden.
 
 ## Starten
 
@@ -38,7 +40,7 @@ Nach jedem fünften Einsatz gibt es ein Leben dazu.
 | Rosa | 10 | sucht euch, drei Geschosse |
 | Grün | 12 | steht, Raketen mit zwei Abprallern um die Ecke |
 | Violett | 15 | schnell, fünf Geschosse, Minen |
-| Weiß | 30 | wird unsichtbar, verrät sich nur durch Kettenspuren und Schüsse |
+| Weiß | 20 | wird unsichtbar, verrät sich nur durch Kettenspuren und Schüsse |
 | Schwarz | 50 | am schnellsten, drei Raketen, weicht aus |
 
 ## Steuerung
@@ -49,17 +51,24 @@ Nach jedem fünften Einsatz gibt es ein Leben dazu.
 | Pfeiltasten | Pfeile | automatisch | Enter | rechte Umschalttaste |
 | IJKL | I J K L | automatisch | O | U |
 | Gamepad (bis zu 4) | linker Stick | rechter Stick | RT oder A | LT oder B |
-| Handy (bis zu 4) | linker Daumen | rechter Daumen | rechten Daumen halten | Minen-Knopf |
-| Touch am Gerät | linker Daumen | rechter Daumen | rechten Daumen halten | Minen-Knopf |
+| Handy und Tablet | linker Daumen | aufs Feld tippen, oder rechts halten und ziehen | tippen, oder loslassen | Minen-Knopf |
+| Handy nur als Controller | linker Daumen | rechter Daumen | rechten Daumen halten | Minen-Knopf |
+
+Am Handy schießt ein Tipp genau dorthin, wo der Finger das Feld trifft. Wer genauer zielen will, hält rechts den Finger,
+zieht die Ziellinie und lässt los. Zurück auf den eigenen Panzer gezogen, fällt kein Schuss. In der Pause lässt sich auf
+zwei Daumensticks umschalten.
 
 Beitreten: in der Aufstellung die Feuertaste des Geräts drücken. Freie Plätze kann die KI übernehmen. Pause:
 Escape, P oder Start am Gamepad.
 
 ## Zusammen am Handy und PC
 
-1. Am Gastgeber-Gerät: **Handy oder PC verbinden**. Es erscheinen ein QR-Code und ein Code.
-2. Die anderen scannen den QR-Code oder öffnen das Spiel und tippen auf **Mit Code mitspielen**.
-3. Jedes Gerät bekommt einen Platz und zeigt das Spiel mit eigenem Bild. Der Gastgeber startet.
+1. Eine Person tippt am Handy auf **Spiel eröffnen**, am PC auf **Freunde einladen**, und schickt den Link weiter.
+2. Wer den Link öffnet, sitzt sofort auf einem freien Platz. QR-Code und Code zum Eintippen gehen auch.
+3. Alle tippen auf **Bereit**, der Gastgeber startet. Jedes Gerät zeigt das ganze Feld.
+
+Hochkant gehaltene Handys zeigen das Spiel gedreht, auch bei gesperrter Bildschirmdrehung. Legt der Gastgeber sein Handy
+kurz weg, wartet das Spiel auf ihn.
 
 Vor dem Gastgeber-Gerät können weitere Personen sitzen, zusammen bis zu vier. Wer die Verbindung verliert, wird bis zur
 Rückkehr von der KI vertreten. **Handy nur als Controller** zeigt auf dem Handy statt des Spiels zwei Daumenfelder.
@@ -77,6 +86,7 @@ erreicht, also im Netz oder im selben WLAN, nicht unter `localhost`.
 | `docs/js/render.js`, `docs/js/render/` | Brett, Klötze, Licht, Panzer, Effekte (Three.js) |
 | `docs/js/audio.js` | alle Geräusche und die Musik, im Browser erzeugt |
 | `docs/js/input.js`, `docs/js/remote.js`, `docs/js/net.js`, `docs/pad.html` | Tastatur, Maus, Gamepad, Touch, andere Geräte |
+| `docs/js/predict.js` | eigener Panzer reagiert bei Mitspielern sofort, ohne auf den Gastgeber zu warten |
 | `docs/js/ui.js`, `docs/js/main.js`, `docs/index.html`, `docs/css/` | Oberfläche und Spielschleife |
 | `notizen/SPEC.md` | Bauplan mit allen Werten |
 

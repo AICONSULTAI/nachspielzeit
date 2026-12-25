@@ -607,4 +607,32 @@ describe('Mitspieler beim Gastgeber', () => {
     assert.equal(remote.pads[0], null);
     remote.close();
   });
+
+  test('Eingaben mit Nummer: Überholtes fällt weg, ein Druck übersteht verlorene Pakete', async () => {
+    const remote = createRemote();
+    await remote.open();
+    try {
+      const view = new FakeConn('v2', { view: true, kind: 'phone' });
+      host.emit('connection', view);
+      const send = (n, fc, more = {}) => view.emit('data', { t: 'in', n, mx: 0, my: 0, aim: 0, autoAim: false, fire: false, mine: false, fc, mc: 0, ...more });
+      const pad = remote.pads[0];
+      send(1, 4);
+      assert.deepEqual(pad.taps, { fire: false, mine: false }, 'der erste Zählerstand ist nur der Anfang');
+      send(3, 5, { mx: 1 });
+      send(2, 4, { mx: -1 });                              // kommt zu spät
+      assert.equal(pad.input.mx, 1);
+      assert.equal(pad.ack.n, 3);
+      assert.equal(pad.taps.fire, true);
+      pad.taps.fire = false;
+      send(6, 5);
+      assert.equal(pad.taps.fire, false, 'derselbe Druck zählt nur einmal');
+      send(9, 6, { mc: 1 });                               // 7 und 8 sind verloren gegangen
+      assert.deepEqual(pad.taps, { fire: true, mine: true });
+      const again = new FakeConn('v2', { view: true, kind: 'phone' });
+      host.emit('connection', again);                      // nach dem Neuladen zählt das Gerät von vorn
+      again.emit('data', { t: 'in', n: 1, mx: 0.5, my: 0, aim: 0, autoAim: false, fire: false, mine: false, fc: 0, mc: 0 });
+      assert.equal(remote.pads[0].input.mx, 0.5);
+      assert.deepEqual(remote.pads[0].taps, { fire: false, mine: false });
+    } finally { remote.close(); }
+  });
 });
