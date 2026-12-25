@@ -175,7 +175,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
   let retryT = null;
   let wake = null;
   let link = 'verbinden';                       // verbinden | verbunden | verloren
-  let host = { seat: null, color: null, lives: 0, alive: false };
+  let host = { seat: null, color: null, lives: 0, alive: false, hits: 0 };
   let hostSeen = false;
   let shownLives = null;
 
@@ -183,6 +183,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
   // turned: der Daumen hat gedreht; out: er steht gerade außerhalb der Mitte; pulse, gap: Pakete mit und ohne Schuss
   const RZ = { id: null, ax: 0, ay: 0, x: 0, y: 0, at: 0, aim: null, turned: false, out: false, log: [], pulse: 0, gap: 0 };
   let mineId = null;
+  let strong = 0;                               // bis dahin läuft das Zeichen für einen Treffer
 
   // ----- Hilfen -----
   function deadzone(x, y) {
@@ -220,7 +221,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
     const lives = Number.isFinite(d.lives) ? Math.max(0, Math.min(UNLIMITED, Math.round(d.lives))) : undefined;
     const color = d.color === null ? null : (typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : undefined);
     if (seat === undefined || lives === undefined || color === undefined || typeof d.alive !== 'boolean') return null;
-    return { seat, color, lives, alive: d.alive };
+    return { seat, color, lives, alive: d.alive, hits: Number.isFinite(d.hits) ? d.hits : 0 };
   }
 
   // ----- Anzeige -----
@@ -309,6 +310,7 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
     if (was && Math.abs(Math.atan2(Math.sin(RZ.aim - was[1]), Math.cos(RZ.aim - was[1]))) < 0.2) RZ.aim = was[1];
     if (RZ.pulse > 0) RZ.gap = 1;               // schnell hintereinander: dazwischen einmal ohne Schuss
     RZ.pulse = PULSE;
+    if (host.alive && performance.now() > strong) vibrate(18);
   }
 
   function placeRing(ring, x, y) {
@@ -385,7 +387,11 @@ body { position: fixed; inset: 0; transition: background-color .35s ease; }
     hostSeen = true;
     const prev = host;
     host = h;
-    if (prev.seat !== null && h.lives < prev.lives && h.lives < UNLIMITED) vibrate([120, 60, 120]);
+    // dieselben Zeichen wie im Spiel (js/buzz.js)
+    if (prev.seat !== null && prev.seat === h.seat) {
+      if (prev.alive && !h.alive) vibrate([180, 60, 260]);
+      else if (h.hits > prev.hits) { vibrate([70, 40, 110]); strong = performance.now() + 220; }
+    }
     if (link !== 'verbunden') setLink('verbunden');
     render();
   }

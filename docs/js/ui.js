@@ -469,6 +469,9 @@ export function createUI(on) {
     $('#p-sfx').setAttribute('aria-pressed', String(data.sfx));
     setText($('#p-music'), `Musik ${data.music ? 'an' : 'aus'}`);
     $('#p-music').setAttribute('aria-pressed', String(data.music));
+    $('#p-vibe').hidden = data.vibe === null;
+    setText($('#p-vibe'), `Vibration ${data.vibe ? 'an' : 'aus'}`);
+    $('#p-vibe').setAttribute('aria-pressed', String(!!data.vibe));
     $('.keys tbody').replaceChildren(...data.seats.map(({ i, label, bot }) => {
       const tr = el('tr');
       const th = el('th');
@@ -486,6 +489,7 @@ export function createUI(on) {
   $('#pause-lobby').addEventListener('click', on.toLobby);
   $('#p-sfx').addEventListener('click', on.sfx);
   $('#p-music').addEventListener('click', on.music);
+  $('#p-vibe').addEventListener('click', on.vibe);
 
   /* ---------- Handy oder PC verbinden (Gastgeber) ---------- */
   const qrInto = (canvas, url) => {

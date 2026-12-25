@@ -73,6 +73,9 @@ Am Handy liegt rechts neben dem Feld das Zielrad, der Daumen verdeckt also nicht
 Richtungen aus, die Ziellinie reicht dabei bis zur nächsten Wand. Loslassen schießt, zurück zur Mitte gezogen fällt kein
 Schuss, und ein Tipp in die Mitte schießt noch einmal in dieselbe Richtung. Ein Tipp aufs Feld schießt weiterhin dorthin.
 
+Android-Handys vibrieren bei Treffern, beim eigenen Verlust, bei Minen in der Nähe und ganz kurz bei jedem Schuss. Schalter in
+der Pause. Browser am iPhone können nicht vibrieren.
+
 Beitreten: in der Aufstellung die Feuertaste des Geräts drücken. Freie Plätze kann die KI übernehmen. Pause:
 Escape, P oder Start am Gamepad.
 
@@ -102,12 +105,16 @@ erreicht, also im Netz oder im selben WLAN, nicht unter `localhost`.
 | `docs/js/audio.js` | alle Geräusche und die Musik, im Browser erzeugt |
 | `docs/js/input.js`, `docs/js/remote.js`, `docs/js/net.js`, `docs/pad.html` | Tastatur, Maus, Gamepad, Touch, andere Geräte |
 | `docs/js/predict.js` | eigener Panzer reagiert bei Mitspielern sofort, ohne auf den Gastgeber zu warten |
+| `docs/js/buzz.js` | Vibration am Handy |
 | `docs/js/ui.js`, `docs/js/main.js`, `docs/index.html`, `docs/css/` | Oberfläche und Spielschleife |
 | `notizen/SPEC.md` | Bauplan mit allen Werten |
 
 ```bash
 node --test tests/*.test.mjs
 ```
+
+Vor jedem Veröffentlichen `node werkzeug/stempel.mjs`: Die Startseite nennt dann den Stand jeder Datei, sonst mischen Browser alte
+und neue Programmteile aus ihrem Zwischenspeicher. Ein Test wacht darüber.
 
 ## Fremde Bestandteile
 

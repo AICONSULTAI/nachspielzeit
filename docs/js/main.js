@@ -5,6 +5,7 @@ import { MISSIONS, FIRST_RUN, enemyTypes } from './levels.js';
 import { ENEMY, ROCKETS, ROCKET_KINDS } from './types.js';
 import { createRenderer } from './render.js';
 import { ELEVATION } from './render/camera.js';
+import { createBuzz, signFor } from './buzz.js';
 import { createAudio } from './audio.js';
 import { createInput, viewLabels } from './input.js';
 import { createRemote, createLink, normalizeCode } from './remote.js';
@@ -30,6 +31,7 @@ const prefs = {
   lives: saved.lives === 'inf' ? Infinity : Number.isInteger(saved.lives) && saved.lives >= 1 && saved.lives <= 10 ? saved.lives : 3,
   ff: saved.ff !== false,       // Treffer untereinander zählen, wie es sich gehört
   sfx: saved.sfx !== false,
+  vibe: saved.vibe !== false,
   music: saved.music !== false,
   reached: Math.max(0, Math.min(MISSIONS.length - 1, saved.reached | 0)),
   open: !!saved.open,           // Einsatz 21 bis 100 freigespielt
@@ -233,18 +235,12 @@ async function keepAwake() {
 }
 // Fährt den Platz jemand, der dieses Gerät in der Hand hält?
 const mine = (i) => (client ? i === client.lobby.seat : seats[i]?.device === 'touch');
-// Kurzes Brummen für die Finger an diesem Gerät
+const buzzer = createBuzz();
+const canBuzz = () => coarse.matches && buzzer.able;
 function buzz(events) {
-  if (!prefs.sfx || !coarse.matches || !navigator.vibrate) return;
-  let v = 0;
-  for (const e of events) {
-    if (e.type === 'kill' && e.kind === 'p' && mine(e.id)) v = [70, 40, 120];
-    else if (Array.isArray(v)) continue;
-    else if (e.type === 'kill' && e.by?.kind === 'p' && mine(e.by.id)) v = 35;
-    else if (e.type === 'boxtake' && mine(e.id)) v = 35;
-    else if (e.type === 'fire' && e.owner.kind === 'p' && mine(e.owner.id)) v ||= 12;
-  }
-  if (v) { try { navigator.vibrate(v); } catch { /* egal */ } }
+  if (!prefs.vibe || !canBuzz()) return;
+  const sign = signFor(events, mine, game?.players.find((p, i) => p && mine(i)));
+  if (sign) buzzer.give(sign);
 }
 
 // Handy quer: neben dem Brett ist Platz, also Anzeigen und Knöpfe in die Ecken statt in eine Leiste
@@ -471,7 +467,7 @@ function showEnd() {
 /* ---------- Pause ---------- */
 function pauseModel() {
   return {
-    sfx: prefs.sfx, music: prefs.music, client: !!client, away: !!client?.lobby.away,
+    sfx: prefs.sfx, music: prefs.music, vibe: canBuzz() ? prefs.vibe : null, client: !!client, away: !!client?.lobby.away,
     seats: (client ? client.lobby.seats : seats).map((s, i) => s && { i, bot: s.device === 'bot', label: mine(i) ? { ...labelsFor(s.device), name: 'Du' } : labelsFor(s.device) }).filter(Boolean),
   };
 }
@@ -890,7 +886,7 @@ function syncPhones() {
     const lives = game ? game.lives : prefs.lives;
     const msg = {
       seat: seat < 0 ? null : seat, color: seat < 0 ? '#f4f1e6' : COLORS[seat],
-      lives: Number.isFinite(lives) ? lives : 99, alive: p ? p.alive : true,
+      lives: Number.isFinite(lives) ? lives : 99, alive: p ? p.alive : true, hits: p ? p.kills : 0,
     };
     const sig = JSON.stringify(msg);
     if (padStates[k] !== sig) { padStates[k] = sig; remote.sendState(k, msg); }
@@ -1029,6 +1025,7 @@ function boot() {
     friendlyFire: () => { if (client) return; prefs.ff = !prefs.ff; save(); renderLobby(); },
     sound: () => { const v = !(prefs.sfx || prefs.music); prefs.sfx = prefs.music = v; save(); applySound(); renderLobby(); },
     sfx: () => { prefs.sfx = !prefs.sfx; save(); applySound(); showPause(); },
+    vibe: () => { prefs.vibe = !prefs.vibe; save(); if (prefs.vibe) buzzer.give('hit'); showPause(); }, // beim Einschalten gleich zeigen, wie es sich anfühlt
     music: () => { prefs.music = !prefs.music; save(); applySound(); showPause(); },
     mission: (d) => { if (client) return; missionPick = Math.max(0, Math.min(prefs.reached, missionPick + d)); renderLobby(); },
     choose: (i) => {

@@ -13,8 +13,8 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/icon-180.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' rx='9' fill='%23e9cfa0'/><path d='M0 13h40M0 27h40' stroke='%23c98f52' stroke-width='1.4'/><g fill='%232f6fe4' stroke='%233a2a1c' stroke-width='2' stroke-linejoin='round'><path d='M22 14h13v5H22z'/><path d='M9 22v-4c0-9 16-9 16 0v4z'/><path d='M5 28l3-7h22l4 7z'/><rect x='3' y='26' width='33' height='9' rx='4.5' fill='%235b5652'/></g></svg>">
-<link rel="stylesheet" href="./css/style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+<link rel="stylesheet" href="./css/style.css?v=514c71c61e">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","./js/ai.js":"./js/ai.js?v=987a711f96","./js/audio.js":"./js/audio.js?v=39569d197b","./js/buzz.js":"./js/buzz.js?v=19a3c8772d","./js/input.js":"./js/input.js?v=1678915b9f","./js/levels.js":"./js/levels.js?v=79f2e2fc26","./js/net.js":"./js/net.js?v=d77b423368","./js/predict.js":"./js/predict.js?v=8e6f6da7fe","./js/qr.js":"./js/qr.js?v=d072972708","./js/remote.js":"./js/remote.js?v=92348fd0aa","./js/render.js":"./js/render.js?v=c1ec9fbd54","./js/render/board.js":"./js/render/board.js?v=4f3657d61e","./js/render/camera.js":"./js/render/camera.js?v=968a2b2bf7","./js/render/effects.js":"./js/render/effects.js?v=dd4c55caed","./js/render/lights.js":"./js/render/lights.js?v=a134b68f39","./js/render/tanks.js":"./js/render/tanks.js?v=787c42411a","./js/render/tiles.js":"./js/render/tiles.js?v=961fe763d3","./js/render/util.js":"./js/render/util.js?v=76a860e465","./js/sim.js":"./js/sim.js?v=a06e39f2bd","./js/types.js":"./js/types.js?v=e7175e1798","./js/ui.js":"./js/ui.js?v=5f58201e17"}}</script>
 </head>
 <body data-state="boot">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -174,6 +174,7 @@
       <div class="actions">
         <button type="button" class="btn" id="p-sfx" aria-pressed="true"></button>
         <button type="button" class="btn" id="p-music" aria-pressed="true"></button>
+        <button type="button" class="btn" id="p-vibe" aria-pressed="true" hidden></button>
       </div>
       <table class="keys"><thead><tr><th scope="col">Platz</th><th scope="col">Fahren</th><th scope="col">Zielen</th><th scope="col">Schießen</th><th scope="col">Mine</th></tr></thead><tbody></tbody></table>
     </div>
@@ -231,6 +232,6 @@
 </div>
 
 <noscript><p class="noscript">Kettenreaktion braucht JavaScript.</p></noscript>
-<script type="module" src="./js/main.js"></script>
+<script type="module" src="./js/main.js?v=9016558acb"></script>
 </body>
 </html>

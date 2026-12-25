@@ -97,7 +97,8 @@ export function normalizeState(s = {}) {
   const color = typeof s.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color : null;
   // 99 bedeutet unbegrenzte Leben (Infinity wird dazu)
   const lives = s.lives === Infinity ? UNLIMITED : isNum(s.lives) ? Math.max(0, Math.min(UNLIMITED, Math.round(s.lives))) : 0;
-  return { seat, color, lives, alive: s.alive === true };
+  // hits: eigene Abschüsse, damit der Controller beim Treffer vibriert
+  return { seat, color, lives, alive: s.alive === true, hits: isNum(s.hits) ? Math.max(0, Math.min(9999, Math.round(s.hits))) : 0 };
 }
 
 let peerJsPromise = null;
@@ -155,7 +156,7 @@ function snapChannel(conn) {
  * pads: 4 Plätze, je null oder { id, connected, input, view, kind, session }. input ist die validierte Eingabe oder null.
  * ack: { n, at } letzte Eingabe und wann sie ankam; taps: { fire, mine } neue Drücke, die der Spieltakt noch abholen muss.
  * view: Mitspieler mit eigenem Bild (kind 'phone' | 'pc'). onMessage(slot, msg) bekommt deren übrige Bitten.
- * sendState(slot, { seat, color, lives, alive }) meldet dem Handy den Zustand (kommt alle 0.5 s wieder).
+ * sendState(slot, { seat, color, lives, alive, hits }) meldet dem Handy den Zustand (kommt alle 0.5 s wieder).
  */
 export function createRemote({ onChange = () => {}, onMessage = () => {} } = {}) {
   const pads = [null, null, null, null];           // öffentlich: null | { id, connected, input, view, kind, session }
