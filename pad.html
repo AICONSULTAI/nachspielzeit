@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#10233b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Nachspielzeit · Handy-Controller</title>
+<style>
+@font-face { font-family: 'Saira Stencil One'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(vendor/fonts/saira-stencil-one-latin-400-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Saira Stencil One'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(vendor/fonts/saira-stencil-one-latin-ext-400-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Sofia Sans Condensed'; font-style: normal; font-weight: 1 1000; font-display: swap;
+  src: url(vendor/fonts/sofia-sans-condensed-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Sofia Sans Condensed'; font-style: normal; font-weight: 1 1000; font-display: swap;
+  src: url(vendor/fonts/sofia-sans-condensed-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root { --c: #10233b; --ink: #f3f6ee; --dim: rgba(243, 246, 238, .55); }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+  background: var(--c); color: var(--ink);
+  font-family: 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body { position: fixed; inset: 0; transition: background-color .35s ease, color .35s ease; }
+body.joined { --ink: #10233b; --dim: rgba(16, 35, 59, .6); }
+.hidden { display: none !important; }
+
+#zl, #zr { position: absolute; top: 0; bottom: 0; width: 50%; touch-action: none; }
+#zl { left: 0; }
+#zr { right: 0; }
+
+.ring {
+  position: absolute; left: 0; top: 0; width: 140px; height: 140px; margin: -70px 0 0 -70px;
+  border-radius: 50%; border: 2px solid var(--dim); background: rgba(16, 35, 59, .08);
+  display: none; pointer-events: none;
+}
+.ring.on { display: block; }
+.ring i {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+  border-radius: 50%; background: var(--ink); opacity: .8;
+}
+
+#hud { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#num {
+  font-family: 'Saira Stencil One', 'Arial Black', sans-serif; font-size: clamp(84px, 40vh, 230px); line-height: .9;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, .18);
+}
+#lbl { font-size: clamp(16px, 5vh, 26px); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin-top: 4px; }
+#dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; max-width: 80vw; min-height: 14px; }
+#dots b { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); display: block; }
+#hint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: clamp(16px, 4.6vh, 24px); color: var(--dim); }
+
+#status {
+  position: absolute; left: 14px; top: 12px; padding: 7px 14px 7px 12px; border-radius: 999px;
+  background: rgba(16, 35, 59, .16); font-size: 18px; letter-spacing: .04em; display: flex; align-items: center; gap: 8px;
+  pointer-events: none; max-width: 60vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#status::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #ffcf33; flex: none; }
+#status.ok::before { background: #6ee38f; }
+#status.lost::before { background: #ff4d7d; }
+
+#pot {
+  position: absolute; right: 14px; top: 12px; width: 88px; height: 88px; min-width: 64px; min-height: 64px; z-index: 5;
+  border-radius: 50%; border: 3px solid var(--ink); background: rgba(16, 35, 59, .16); color: var(--ink);
+  font: 700 19px/1 'Sofia Sans Condensed', sans-serif; letter-spacing: .06em; touch-action: none;
+}
+#pot.down { background: var(--ink); color: var(--c); }
+body.joined #pot.down { color: #10233b; }
+
+#join {
+  position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px; background: #10233b; color: #f3f6ee; text-align: center; gap: 14px;
+}
+#join h1 { font-family: 'Saira Stencil One', 'Arial Black', sans-serif; font-weight: 400; font-size: clamp(26px, 7vh, 40px); margin: 0; }
+#join p { margin: 0; font-size: 20px; color: rgba(243, 246, 238, .75); max-width: 36em; }
+#code {
+  width: min(260px, 70vw); font: 400 40px/1.1 'Saira Stencil One', 'Arial Black', sans-serif; text-align: center; letter-spacing: .18em;
+  text-transform: uppercase; padding: 10px 8px; border-radius: 12px; border: 2px solid #63d2ff; background: #0b1a2e; color: #f3f6ee;
+}
+#go {
+  min-width: 200px; min-height: 56px; border-radius: 14px; border: 0; background: #ffcf33; color: #10233b;
+  font: 700 22px/1 'Sofia Sans Condensed', sans-serif; letter-spacing: .05em; padding: 0 22px;
+}
+#err { min-height: 1.4em; color: #ff8fb1; font-size: 19px; margin: 0; }
+#note { position: fixed; left: 12px; right: 12px; bottom: 10px; text-align: center; font-size: 17px; color: var(--dim); pointer-events: none; }
+
+@media (orientation: portrait) {
+  #num { font-size: clamp(70px, 26vh, 170px); }
+}
+</style>
+</head>
+<body>
+<div id="zl" aria-label="Fahren"></div>
+<div id="zr" aria-label="Zielen und Feuer"></div>
+<div id="ringL" class="ring" aria-hidden="true"><i></i></div>
+<div id="ringR" class="ring" aria-hidden="true"><i></i></div>
+
+<div id="hud" aria-live="polite">
+  <div id="num">–</div>
+  <div id="lbl">Lampen</div>
+  <div id="dots"></div>
+</div>
+<div id="status" role="status">verbinden</div>
+<button id="pot" type="button" aria-label="Rauchtopf legen">Topf</button>
+<div id="hint">Rechts tippen zum Beitreten</div>
+<div id="note" class="hidden"></div>
+
+<section id="join" class="hidden" aria-labelledby="join-title">
+  <h1 id="join-title">Nachspielzeit</h1>
+  <p>Gib den Code ein, der auf dem Bildschirm steht. Fünf Zeichen.</p>
+  <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Code">
+  <button id="go" type="button">Verbinden</button>
+  <p id="err" role="alert"></p>
+</section>
+
+<script src="vendor/peerjs.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ----- Konstanten -----
+  const COLORS = ['#ffcf33', '#ff4d7d', '#63d2ff', '#b795ff'];   // Gelb, Himbeer, Eisblau, Flieder
+  const NIGHT = '#10233b';
+  const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // ohne 0, O, 1, I
+  const STICK_R = 70;                                            // Weg in CSS-Pixeln für volle Auslenkung
+  const DEADZONE = 0.18;
+  const SEND_MS = 33;                                            // etwa 30 Eingaben pro Sekunde
+  const HOST_SILENCE_MS = 3000;
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    zl: $('zl'), zr: $('zr'), ringL: $('ringL'), ringR: $('ringR'),
+    num: $('num'), lbl: $('lbl'), dots: $('dots'), status: $('status'), pot: $('pot'),
+    hint: $('hint'), note: $('note'), join: $('join'), code: $('code'), go: $('go'), err: $('err'),
+  };
+
+  // ----- Zustand -----
+  let code = null;
+  let peer = null;
+  let conn = null;
+  let connOpened = false;
+  let lastHost = 0;
+  let retryT = null;
+  let wake = null;
+  let link = 'verbinden';                       // verbinden | verbunden | verloren
+  let host = { seat: null, color: null, lamps: 0, alive: false };
+  let hostSeen = false;
+
+  const L = { id: null, ax: 0, ay: 0, x: 0, y: 0 };
+  const RZ = { id: null, ax: 0, ay: 0, x: 0, y: 0, lastAim: null };
+  let potId = null;
+
+  // ----- Hilfen -----
+  function deadzone(x, y) {
+    const m = Math.hypot(x, y);
+    if (!Number.isFinite(m) || m <= DEADZONE) return [0, 0];
+    const k = ((Math.min(m, 1) - DEADZONE) / (1 - DEADZONE)) / m;
+    return [x * k, y * k];
+  }
+  function randomId() {
+    const a = new Uint8Array(9);
+    try { crypto.getRandomValues(a); } catch (_) { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); }
+    return 'nsz-pad-' + Array.from(a, (b) => (b % 36).toString(36)).join('');
+  }
+  function loadPadId() {
+    try {
+      let id = sessionStorage.getItem('nachspielzeit-pad-id');
+      if (!id) { id = randomId(); sessionStorage.setItem('nachspielzeit-pad-id', id); }
+      return id;
+    } catch (_) {
+      return randomId();                        // ohne sessionStorage: neue Nummer pro Seite
+    }
+  }
+  function savePadId(id) {
+    try { sessionStorage.setItem('nachspielzeit-pad-id', id); } catch (_) { /* ohne Speicher geht es auch */ }
+  }
+  function normalizeCode(s) {
+    const t = String(s || '').toUpperCase().replace(/\s+/g, '');
+    if (t.length !== 5 || ![...t].every((c) => ALPHABET.includes(c))) return null;
+    return t;
+  }
+  // Nachricht vom Host prüfen; alles andere wird ignoriert
+  function validHost(d) {
+    if (!d || typeof d !== 'object' || d.t !== 'st') return null;
+    const seat = d.seat === null ? null : (Number.isInteger(d.seat) && d.seat >= 0 && d.seat <= 3 ? d.seat : undefined);
+    const lamps = Number.isFinite(d.lamps) ? Math.max(0, Math.min(10, Math.round(d.lamps))) : undefined;
+    const color = d.color === null ? null : (typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : undefined);
+    if (seat === undefined || lamps === undefined || color === undefined || typeof d.alive !== 'boolean') return null;
+    return { seat, color, lamps, alive: d.alive };
+  }
+
+  // ----- Anzeige -----
+  const LINK_TEXT = { verbinden: 'verbinden', verbunden: 'verbunden', verloren: 'Verbindung verloren' };
+  function setLink(s) {
+    link = s;
+    el.status.textContent = LINK_TEXT[s];
+    el.status.classList.toggle('ok', s === 'verbunden');
+    el.status.classList.toggle('lost', s === 'verloren');
+  }
+  function colorOf(h) {
+    if (h.seat === null) return NIGHT;
+    return h.color || COLORS[h.seat] || NIGHT;
+  }
+  function render() {
+    const joined = host.seat !== null;
+    const bg = colorOf(host);
+    document.body.style.setProperty('--c', bg);
+    document.body.classList.toggle('joined', joined);
+    const hot = joined ? '#10233b' : '#f3f6ee';
+    document.body.style.color = hot;
+    el.num.textContent = !hostSeen ? '–' : String(host.lamps);
+    el.lbl.textContent = !hostSeen ? '' : !joined ? 'Noch nicht dabei' : host.alive ? 'Lampen' : 'Mast dunkel';
+    el.dots.innerHTML = '';
+    if (joined) {
+      for (let i = 0; i < host.lamps; i++) el.dots.appendChild(document.createElement('b'));
+    }
+    el.hint.textContent = !hostSeen
+      ? (link === 'verbunden' ? 'Warte auf den Bildschirm' : '')
+      : !joined ? 'Rechts tippen zum Beitreten' : (host.alive ? 'Links fahren, rechts zielen und halten zum Schießen' : 'Du bist raus. Zuschauen ist erlaubt.');
+    el.hint.style.display = el.hint.textContent ? '' : 'none';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', bg);
+  }
+  function note(text) {
+    el.note.textContent = text || '';
+    el.note.classList.toggle('hidden', !text);
+  }
+  function vibrate(ms) {
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) { /* nicht verfügbar */ }
+  }
+
+  // ----- Eingabe -----
+  function computeInput() {
+    let mx = 0, my = 0;
+    if (L.id !== null) [mx, my] = deadzone((L.x - L.ax) / STICK_R, (L.y - L.ay) / STICK_R);
+    let aim = null;
+    const fire = RZ.id !== null;                // Halten schießt, Loslassen nicht
+    if (fire) {
+      const [x, y] = deadzone((RZ.x - RZ.ax) / STICK_R, (RZ.y - RZ.ay) / STICK_R);
+      if (x !== 0 || y !== 0) RZ.lastAim = Math.atan2(y, x);
+      aim = RZ.lastAim;
+    } else {
+      RZ.lastAim = null;
+    }
+    return { t: 'in', mx, my, aim, autoAim: aim === null, fire, pot: potId !== null };
+  }
+
+  function placeRing(ring, x, y) {
+    ring.style.left = x + 'px';
+    ring.style.top = y + 'px';
+    ring.classList.add('on');
+  }
+  function moveKnob(ring, s) {
+    const dx = s.x - s.ax, dy = s.y - s.ay;
+    const m = Math.hypot(dx, dy);
+    const k = m > STICK_R ? STICK_R / m : 1;
+    ring.querySelector('i').style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  }
+  function bindZone(zone, side) {
+    const s = side === 'L' ? L : RZ;
+    const ring = side === 'L' ? el.ringL : el.ringR;
+    zone.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (s.id !== null) return;
+      s.id = e.pointerId;
+      s.ax = s.x = e.clientX;
+      s.ay = s.y = e.clientY;
+      try { zone.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
+      placeRing(ring, s.ax, s.ay);
+      moveKnob(ring, s);
+      wakeNow();
+    });
+    zone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== s.id) return;
+      s.x = e.clientX;
+      s.y = e.clientY;
+      moveKnob(ring, s);
+    });
+    const up = (e) => {
+      if (e.pointerId !== s.id) return;
+      s.id = null;
+      ring.classList.remove('on');
+    };
+    zone.addEventListener('pointerup', up);
+    zone.addEventListener('pointercancel', up);
+    zone.addEventListener('lostpointercapture', up);
+  }
+  bindZone(el.zl, 'L');
+  bindZone(el.zr, 'R');
+
+  el.pot.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (potId === null) potId = e.pointerId;
+    el.pot.classList.add('down');
+    try { el.pot.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
+  });
+  const potUp = (e) => {
+    if (e.pointerId !== potId) return;
+    potId = null;
+    el.pot.classList.remove('down');
+  };
+  el.pot.addEventListener('pointerup', potUp);
+  el.pot.addEventListener('pointercancel', potUp);
+  el.pot.addEventListener('lostpointercapture', potUp);
+
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+  // ----- Verbindung -----
+  function onHost(d) {
+    const h = validHost(d);
+    if (!h) return;                             // unbekannte Nachricht: ignorieren
+    lastHost = Date.now();
+    hostSeen = true;
+    const prev = host;
+    host = h;
+    if (prev.seat !== null && h.lamps < prev.lamps) vibrate([120, 60, 120]);
+    if (link !== 'verbunden') setLink('verbunden');
+    render();
+  }
+  function retryLater(ms) {
+    clearTimeout(retryT);
+    retryT = setTimeout(connectHost, ms);
+  }
+  function connectHost() {
+    clearTimeout(retryT);
+    if (!peer || peer.destroyed || !code) return;
+    if (conn) { try { conn.close(); } catch (_) { /* ok */ } conn = null; }
+    let c;
+    try {
+      c = peer.connect('nachspielzeit-' + code, { reliable: false, serialization: 'json' });
+    } catch (_) {
+      setLink(connOpened ? 'verloren' : 'verbinden');
+      retryLater(2000);
+      return;
+    }
+    conn = c;
+    connOpened = false;
+    c.on('open', () => {
+      if (conn !== c) return;
+      connOpened = true;
+      lastHost = Date.now();
+      setLink('verbunden');
+      render();
+    });
+    c.on('data', onHost);
+    const gone = () => {
+      if (conn !== c) return;
+      conn = null;
+      setLink(connOpened ? 'verloren' : 'verbinden');
+      retryLater(1500);
+    };
+    c.on('close', gone);
+    c.on('error', gone);
+  }
+  function startPeer() {
+    if (typeof window.Peer !== 'function') {
+      setLink('verloren');
+      note('Die Verbindungsbibliothek fehlt. Lade die Seite neu.');
+      return;
+    }
+    const id = loadPadId();
+    try {
+      peer = new window.Peer(id);
+    } catch (_) {
+      setLink('verloren');
+      note('Handy-Verbindung ist hier blockiert. Öffne den Link in einem eigenen Browserfenster.');
+      return;
+    }
+    peer.on('open', () => { note(''); connectHost(); });
+    peer.on('error', (err) => {
+      const type = err && err.type;
+      if (type === 'unavailable-id') {
+        // Dieses Handy hat noch eine offene Sitzung: neue Nummer holen
+        const nid = randomId();
+        savePadId(nid);
+        try { peer.destroy(); } catch (_) { /* ok */ }
+        peer = null;
+        setTimeout(startPeer, 300);
+        return;
+      }
+      if (type === 'peer-unavailable') {          // Bildschirm noch nicht da: weiter versuchen
+        conn = null;
+        retryLater(1500);
+        return;
+      }
+      setLink(connOpened ? 'verloren' : 'verbinden');
+      if (type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed') {
+        note('Der Vermittlungsserver ist nicht erreichbar. Es wird weiter versucht.');
+      }
+      retryLater(2500);
+    });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (_) { /* ok */ } });
+  }
+
+  // Eingaben etwa 30 Mal pro Sekunde senden
+  setInterval(() => {
+    if (conn && conn.open) {
+      try { conn.send(computeInput()); } catch (_) { /* Verbindung weg, nächste Runde */ }
+    }
+  }, SEND_MS);
+  // Hält die Verbindung für den Zustand "Verbindung verloren" ehrlich
+  setInterval(() => {
+    if (conn && connOpened && Date.now() - lastHost > HOST_SILENCE_MS) {
+      const c = conn;
+      conn = null;
+      try { c.close(); } catch (_) { /* ok */ }
+      setLink('verloren');
+      retryLater(500);
+    }
+  }, 500);
+
+  // ----- Bildschirm an lassen -----
+  async function keepAwake() {
+    try {
+      if ('wakeLock' in navigator && !wake) {
+        wake = await navigator.wakeLock.request('screen');
+        wake.addEventListener('release', () => { wake = null; });
+      }
+    } catch (_) { /* nicht erlaubt: egal */ }
+  }
+  function wakeNow() { keepAwake(); }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+
+  // ----- Start -----
+  function showJoin(msg) {
+    el.join.classList.remove('hidden');
+    el.err.textContent = msg || '';
+    setTimeout(() => el.code.focus(), 50);
+  }
+  function start(c) {
+    code = c;
+    el.join.classList.add('hidden');
+    startPeer();
+    keepAwake();
+  }
+  el.go.addEventListener('click', () => {
+    const c = normalizeCode(el.code.value);
+    if (!c) { el.err.textContent = 'Der Code hat fünf Zeichen. Er enthält keine 0, O, 1 oder I.'; return; }
+    location.hash = c;
+    location.reload();
+  });
+  el.code.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.go.click(); });
+  el.code.addEventListener('input', () => { el.code.value = el.code.value.toUpperCase(); });
+
+  const fromHash = normalizeCode(decodeURIComponent((location.hash || '').slice(1)));
+  if (fromHash) {
+    setLink('verbinden');
+    start(fromHash);
+  } else {
+    const raw = (location.hash || '').slice(1);
+    showJoin(raw ? 'Dieser Code passt nicht.' : '');
+    setLink('verbinden');
+  }
+  render();
+
+  // Für Tests: nur lesen
+  window.nszPad = {
+    get link() { return link; },
+    get host() { return { ...host }; },
+    input: computeInput,
+  };
+})();
+</script>
+</body>
+</html>

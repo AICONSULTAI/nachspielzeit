@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Nachspielzeit</title>
+<meta name="claude:search" content="Nachspielzeit ist ein Couch-Koop-Panzerspiel für 1 bis 4 Personen an einem Bildschirm: vier Platzwarte holen sich mit ihren Raupen nachts den Stadionrasen von einer Nachtautomatik zurück. 20 Missionen, Bälle prallen von Banden ab, jedes Leben ist eine Flutlichtlampe am eigenen Mast. 3D-Stadion bei Nacht, steuerbar mit Tastatur, Maus, Gamepad, Touch oder Handy.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10233b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%2310233b'/%3E%3Cpath d='M14 19h4v11h-4z' fill='%23f3f6ee'/%3E%3Cpath d='M3 4h26v15H3z' fill='none' stroke='%23f3f6ee' stroke-width='2'/%3E%3Cg fill='%23dff1ff'%3E%3Ccircle cx='9' cy='9' r='2.6'/%3E%3Ccircle cx='16' cy='9' r='2.6'/%3E%3Ccircle cx='23' cy='9' r='2.6'/%3E%3Ccircle cx='9' cy='15' r='2.6'/%3E%3Ccircle cx='16' cy='15' r='2.6'/%3E%3C/g%3E%3Ccircle cx='23' cy='15' r='2.6' fill='%233a4d68'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./css/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
+</head>
+<body data-state="boot">
+<canvas id="scene" aria-hidden="true"></canvas>
+<div id="touch" hidden></div>
+
+<main id="ui">
+  <h1 class="visually-hidden">Nachspielzeit, Couch-Koop für 1 bis 4 Personen</h1>
+
+  <section id="intro" aria-label="Vorgeschichte" hidden>
+    <p class="beat beat-1">Abpfiff war um <span class="stencil">22:47</span> Uhr. Die Tribünen sind leer, auf dem Rasen liegen Becher, Kabel und ein Schuh.</p>
+    <p class="beat beat-2">Um Mitternacht übernimmt <span class="stencil">KURATOR</span>, die neue Nachtautomatik. Sie räumt alles weg, was nicht Rasen ist.</p>
+    <p class="beat beat-3">Auch euch. Vier Platzwarte, vier Raupen, ein Flutlichtmast für jeden. Bis Sonnenaufgang gehört der Platz wieder euch.</p>
+    <p class="scrollhint">Runterscrollen</p>
+    <button type="button" id="skip" class="btn btn-solid">Direkt auf den Platz</button>
+  </section>
+
+  <section id="lobby" aria-label="Aufstellung" hidden>
+    <div class="seats"></div>
+    <div class="switchgear">
+      <fieldset class="lamps">
+        <legend>Lampen pro Mast <span class="legend-sub">So viele Leben hat jeder</span></legend>
+        <div class="lamprow" role="radiogroup" aria-label="Lampen pro Mast"></div>
+        <p class="lampsay" aria-live="polite"></p>
+      </fieldset>
+      <div class="startrow">
+        <div class="stepper" role="group" aria-label="Start mit Mission">
+          <button type="button" class="btn step-prev" data-key="prev" aria-label="Frühere Mission">&#8249;</button>
+          <span class="stepper-text"><b class="stencil mission-label">90+1</b><span class="mission-name"></span></span>
+          <button type="button" class="btn step-next" data-key="next" aria-label="Spätere Mission">&#8250;</button>
+        </div>
+        <button type="button" id="kickoff" class="btn btn-solid">Anpfiff</button>
+      </div>
+      <p class="why" aria-live="polite"></p>
+      <div class="toggles">
+        <button type="button" class="btn" id="ff" aria-pressed="false"></button>
+        <button type="button" class="btn" id="phones">Handys als Controller</button>
+        <button type="button" class="btn" id="sound" aria-pressed="true"></button>
+        <button type="button" class="linkbtn" id="rewatch">Vorgeschichte ansehen</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="hud" aria-label="Spielstand" hidden>
+    <p class="hud-mission"><b class="stencil"></b> <span></span></p>
+    <button type="button" class="btn hud-pause" aria-label="Pause">II</button>
+    <div class="hud-corners"></div>
+  </section>
+
+  <section id="briefing" aria-live="polite" hidden>
+    <b class="stencil briefing-num"></b>
+    <span class="stencil briefing-name"></span>
+    <span class="briefing-line"></span>
+    <ul class="briefing-new"></ul>
+  </section>
+
+  <section id="cleared" aria-live="polite" hidden>
+    <h2 class="stencil cleared-title"></h2>
+    <p class="score-caption">Abschüsse in dieser Mission</p>
+    <ul class="scorelist"></ul>
+    <p class="spare"></p>
+  </section>
+
+  <section id="end" class="dialog-screen" role="dialog" aria-labelledby="end-title" hidden>
+    <div class="board">
+      <h2 class="stencil" id="end-title"></h2>
+      <p class="end-sub"></p>
+      <table class="results"><thead><tr><th scope="col">Raupe</th><th scope="col">Abschüsse</th><th scope="col">Lampen verloren</th></tr></thead><tbody></tbody></table>
+      <div class="actions">
+        <button type="button" class="btn btn-solid" id="again"></button>
+        <button type="button" class="btn" id="end-lobby">Zur Aufstellung</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="pause" class="dialog-screen" role="dialog" aria-labelledby="pause-title" hidden>
+    <div class="board">
+      <h2 class="stencil" id="pause-title">Pause</h2>
+      <div class="actions">
+        <button type="button" class="btn btn-solid" id="resume">Weiterspielen</button>
+        <button type="button" class="btn" id="restart">Mission neu starten</button>
+        <button type="button" class="btn" id="pause-lobby">Zur Aufstellung</button>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="p-sfx" aria-pressed="true"></button>
+        <button type="button" class="btn" id="p-music" aria-pressed="true"></button>
+      </div>
+      <table class="keys"><thead><tr><th scope="col">Platz</th><th scope="col">Fahren</th><th scope="col">Zielen</th><th scope="col">Schießen</th><th scope="col">Rauchtopf</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section id="remote" class="dialog-screen" role="dialog" aria-labelledby="remote-title" hidden>
+    <div class="board">
+      <h2 class="stencil" id="remote-title">Handys als Controller</h2>
+      <p class="remote-status"></p>
+      <div class="remote-body" hidden>
+        <canvas class="qr" width="10" height="10" role="img" aria-label="QR-Code zur Controller-Seite"></canvas>
+        <div>
+          <p>QR-Code mit dem Handy scannen oder diese Adresse öffnen:</p>
+          <p class="remote-url"></p>
+          <p>Code</p>
+          <p class="stencil remote-code"></p>
+          <ul class="remote-pads"></ul>
+        </div>
+      </div>
+      <div class="actions"><button type="button" class="btn btn-solid" id="remote-close">Zurück zur Aufstellung</button></div>
+    </div>
+  </section>
+
+  <p id="fatal" role="alert" hidden></p>
+</main>
+
+<noscript><p class="noscript">Nachspielzeit braucht JavaScript.</p></noscript>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
