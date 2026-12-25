@@ -13,7 +13,7 @@ dieses Projekt entstanden.
 ## Starten
 
 ```bash
-python3 -m http.server 8080
+python3 -m http.server 8080 -d docs
 # dann http://localhost:8080 öffnen
 ```
 
@@ -53,13 +53,13 @@ erreicht, also im Netz oder im selben WLAN, nicht unter `localhost`.
 
 | Datei | Aufgabe |
 |---|---|
-| `js/sim.js`, `js/ai.js` | Spielregeln, Feindpanzer, KI-Mitspieler. Reine Logik, läuft auch in Node |
-| `js/levels.js` | die 20 Einsätze als Textkarten |
-| `js/render.js`, `js/render/` | Gelände, Licht, Panzer, Effekte (Three.js) |
-| `js/audio.js` | alle Geräusche und die Musik, im Browser erzeugt |
-| `js/input.js`, `js/remote.js`, `pad.html` | Tastatur, Maus, Gamepad, Touch, Handys |
-| `js/ui.js`, `js/main.js`, `index.html`, `css/` | Oberfläche und Spielschleife |
-| `docs/SPEC.md` | Bauplan mit allen Werten |
+| `docs/js/sim.js`, `docs/js/ai.js` | Spielregeln, Feindpanzer, KI-Mitspieler. Reine Logik, läuft auch in Node |
+| `docs/js/levels.js` | die 20 Einsätze als Textkarten |
+| `docs/js/render.js`, `docs/js/render/` | Gelände, Licht, Panzer, Effekte (Three.js) |
+| `docs/js/audio.js` | alle Geräusche und die Musik, im Browser erzeugt |
+| `docs/js/input.js`, `docs/js/remote.js`, `docs/pad.html` | Tastatur, Maus, Gamepad, Touch, Handys |
+| `docs/js/ui.js`, `docs/js/main.js`, `docs/index.html`, `docs/css/` | Oberfläche und Spielschleife |
+| `notizen/SPEC.md` | Bauplan mit allen Werten |
 
 ```bash
 node --test tests/*.test.mjs

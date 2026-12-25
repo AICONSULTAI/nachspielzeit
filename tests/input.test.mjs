@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 
 import {
   radialDeadzone, angleBetween, vectorFromKeys, risingEdge, gamepadState, createInput, DEVICES, DEADZONE,
-} from '../js/input.js';
+} from '../docs/js/input.js';
 import {
   generateCode, isValidCode, normalizeCode, validatePadMessage, normalizeState, createRemote, CODE_ALPHABET,
   CODE_LENGTH, PAD_SILENCE_MS, MSG,
-} from '../js/remote.js';
-import { createAudio, midiOf } from '../js/audio.js';
+} from '../docs/js/remote.js';
+import { createAudio, midiOf } from '../docs/js/audio.js';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≠ ${b}`);
 

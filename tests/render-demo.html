@@ -4,12 +4,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Render-Prüfstand</title>
 <style>html,body{margin:0;height:100%;background:#10233b;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
-<script type="importmap">{"imports":{"three":"../vendor/three/three.module.min.js"}}</script>
+<script type="importmap">{"imports":{"three":"../docs/vendor/three/three.module.min.js"}}</script>
 <canvas id="c"></canvas>
 <script type="module">
 // Parameter: mode=game|lobby|intro, act=0..3 oder mission=0..19, lives=1..10|inf, p=0..1, q=high|low|auto,
 // frames=N (nach N Bildern anhalten), events=1, lost=1, two=1 (nur 2 Plätze), real=1&sec=6 (echter Stand aus js/sim.js)
-import { createRenderer } from '../js/render.js';
+import { createRenderer } from '../docs/js/render.js';
 
 const P = new URLSearchParams(location.search);
 const mode = P.get('mode') || 'game';
@@ -66,7 +66,7 @@ const game = {
 
 let sim = null, G = game;
 if (P.has('real') && mode === 'game') {
-  sim = await import('../js/sim.js');
+  sim = await import('../docs/js/sim.js');
   G = sim.createGame({ seats: [{ bot: true }, { bot: true }, { bot: true }, { bot: true }], lives, friendlyFire: false, startMission: mission, seed: +(P.get('seed') || 3) });
   for (let i = 0; i < 60 * +(P.get('sec') ?? 5); i++) sim.step(G, [null, null, null, null], 1 / 60);
   sim.drainEvents(G);

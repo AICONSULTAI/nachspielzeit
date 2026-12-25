@@ -1,7 +1,7 @@
 // Prüft js/levels.js gegen die Regeln aus docs/SPEC.md (Abschnitt js/levels.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MISSIONS } from '../js/levels.js';
+import { MISSIONS } from '../docs/js/levels.js';
 
 const W = 26, H = 15, OBST = new Set(['#', 'X', '~']);
 const UPPER = 'PODKBTWNR';

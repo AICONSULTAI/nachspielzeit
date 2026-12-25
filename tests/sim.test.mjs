@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MISSIONS } from '../js/levels.js';
-import * as S from '../js/sim.js';
-import { botInput, traceShot } from '../js/ai.js';
+import { MISSIONS } from '../docs/js/levels.js';
+import * as S from '../docs/js/sim.js';
+import { botInput, traceShot } from '../docs/js/ai.js';
 
 const { W, H, PLAYER_R, SHELL_R } = S;
 const DT = 1 / 60;
