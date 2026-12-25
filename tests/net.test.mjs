@@ -90,13 +90,28 @@ describe('Spielstand hin und zurück', () => {
   test('Ereignisse, auch mit unendlichen Leben', () => {
     const { events } = running(12, 3);
     events.push({ type: 'missionfail', index: 3, left: Infinity }, { type: 'kill', kind: 'p', id: 2, enemyType: null, x: 1, y: 2, by: { kind: 'e', id: 7 } });
-    const d = decodeEvents(wire(encodeEvents(events, { gen: 1, at: 5, cleared: { kills: [[0, 3]], bonus: true } })));
+    const d = decodeEvents(wire(encodeEvents(events, { gen: 1, at: 5, cleared: { kills: [[0, 3]], bonus: true, news: ['rakete', 'Unfug'] } })));
     assert.equal(d.events.length, Math.min(200, events.length));
     assert.deepEqual(d.events.map((e) => e.type), events.slice(0, 200).map((e) => e.type));
     const lost = decodeEvents(wire(encodeEvents(events.slice(-2), {}))).events;
     assert.equal(lost[0].left, Infinity);
     assert.deepEqual(lost[1].by, { kind: 'e', id: 7 });
-    assert.deepEqual(d.cleared, { kills: [[0, 3]], bonus: true });
+    assert.deepEqual(d.cleared, { kills: [[0, 3]], bonus: true, news: ['rakete'] });
+  });
+  test('Raketenkiste, Ladung und was freigeschaltet ist', () => {
+    const { game } = running(1, 0);
+    game.arsenal = 2;
+    game.box = { id: 77, x: 8.5, y: 6.5, kind: 'prall', age: 1.25 };
+    game.players[1].load = 'rakete'; game.players[1].rounds = 2;
+    const r = createReplica(decodeMission(wire(encodeMission(game, {}))), MISSIONS);
+    assert.equal(r.arsenal, 2);
+    assert.deepEqual([r.box.id, r.box.x, r.box.y, r.box.kind], [77, 8.5, 6.5, 'prall']);
+    assert.deepEqual([r.players[1].load, r.players[1].rounds], ['rakete', 2]);
+    assert.deepEqual([r.players[0].load, r.players[0].rounds], [null, 0]);
+    const ev = [{ type: 'boxdrop', x: 3, y: 4, rocket: 'prall' }, { type: 'boxtake', x: 3, y: 4, id: 2, rocket: 'prall' }, { type: 'unlock', rocket: 'rakete' }];
+    assert.deepEqual(decodeEvents(wire(encodeEvents(ev, {}))).events, ev);
+    const bad = wire(encodeSnapshot(game, {})); bad.x = [1, 2, 3, 9, 0];
+    assert.equal(decodeSnapshot(bad).box, null);
   });
   test('Aufstellung', () => {
     const l = decodeLobby(wire(encodeLobby({

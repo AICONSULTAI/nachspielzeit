@@ -2,6 +2,7 @@
 import { createGame, restartMission, step, drainEvents } from './sim.js';
 import { botInput } from './ai.js';
 import { MISSIONS, FIRST_RUN, enemyTypes } from './levels.js';
+import { ENEMY, ROCKETS, ROCKET_KINDS } from './types.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { createInput, viewLabels } from './input.js';
@@ -32,7 +33,11 @@ const prefs = {
   reached: Math.max(0, Math.min(MISSIONS.length - 1, saved.reached | 0)),
   open: !!saved.open,           // Einsatz 21 bis 100 freigespielt
   touch: saved.touch === 'sticks' ? 'sticks' : 'tap',
+  arms: Math.max(0, Math.min(ROCKET_KINDS.length, saved.arms | 0)),    // so viele Raketenarten sind freigeschaltet
+  known: Math.max(0, Math.min(ROCKET_KINDS.length, saved.known | 0)),  // und so viele schon erklärt
 };
+// wer früher schon so weit war, hat sie auch
+prefs.arms = Math.max(prefs.arms, ROCKET_KINDS.filter((k) => prefs.reached >= ROCKETS[k].after).length);
 const serialized = () => ({ ...prefs, lives: prefs.lives === Infinity ? 'inf' : prefs.lives });
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(serialized())); } catch { /* sandbox */ } };
 window.claude?.hot?.snapshot?.(serialized);
@@ -58,11 +63,14 @@ const sent = [null, null, null, null];  // was jeder Mitspieler schon bekommen h
 const autoSeated = new Set();  // wer schon einmal von selbst Platz genommen hat
 
 /* ---------- Audio erst nach einer Geste ---------- */
+// Am Handy gilt erst das Loslassen als Geste. Deshalb bei jeder Berührung wieder, bis der Ton wirklich läuft,
+// auch nach einem Anruf oder einem Wechsel der App.
 let unlocked = false;
 function unlock() {
-  if (unlocked || !audio) return;
-  unlocked = true;
+  if (!audio || audio.running) return;
   audio.unlock();
+  if (unlocked) return;
+  unlocked = true;
   applySound();
   if (state !== 'game') audio.lobby();
 }
@@ -71,7 +79,7 @@ function applySound() { audio?.setSfx(prefs.sfx); audio?.setMusic(prefs.music); 
 /* ---------- merken, worauf zuletzt gedrückt wurde (damit UI-Klicks niemanden beitreten lassen) ---------- */
 let uiPress = { at: -1e9, kind: '' };
 const isControl = (t) => !!t?.closest?.('button, a, input, select, .dialog-screen');
-addEventListener('pointerdown', unlock, true);
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, unlock, { capture: true, passive: true });
 addEventListener('keydown', (e) => {
   unlock();
   if ((e.key === 'Enter' || e.key === ' ') && isControl(document.activeElement)) uiPress = { at: performance.now(), kind: 'key' };
@@ -233,6 +241,7 @@ function buzz(events) {
     if (e.type === 'kill' && e.kind === 'p' && mine(e.id)) v = [70, 40, 120];
     else if (Array.isArray(v)) continue;
     else if (e.type === 'kill' && e.by?.kind === 'p' && mine(e.by.id)) v = 35;
+    else if (e.type === 'boxtake' && mine(e.id)) v = 35;
     else if (e.type === 'fire' && e.owner.kind === 'p' && mine(e.owner.id)) v ||= 12;
   }
   if (v) { try { navigator.vibrate(v); } catch { /* egal */ } }
@@ -319,22 +328,34 @@ function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMi
   game = createGame({
     seats: seats.map((x) => x && { bot: x.device === 'bot' }),
     lives, friendlyFire, startMission: index, seed: seed ?? ((Math.random() * 1e9) | 0),
-    last: prefs.open || index >= FIRST_RUN ? MISSIONS.length - 1 : FIRST_RUN - 1,
+    last: prefs.open || index >= FIRST_RUN ? MISSIONS.length - 1 : FIRST_RUN - 1, arsenal: prefs.arms,
   });
   renderer.setMode('game');
   dispatch();
 }
 
 let hints = 0;
+// Die Tasten für die ersten zwei Ansagen: [Taste, was sie tut]
+function controlHints() {
+  if (!touchLayer.hidden && prefs.touch === 'tap') {
+    return [['Links ziehen', 'fahren'], ['Aufs Feld tippen', 'schießen'], ['Halten und ziehen', 'genau zielen'], ['Mine-Knopf', 'Mine legen']];
+  }
+  const here = client ? ['own'] : seats.filter((s) => s && s.device !== 'bot' && !s.device.startsWith('phone')).map((s) => s.device);
+  const L = here.map((id) => input.labels(id));
+  if (L.length > 1) return L.map((l) => [l.mine, `Mine (${l.name})`]);
+  return L.flatMap((l) => [[l.move, 'fahren'], ...(l.aim === 'Automatisch' ? [] : [[l.aim, 'zielen']]), [l.fire, 'schießen'], [l.mine, 'Mine legen']]);
+}
 // Ansage und Feld, auch bei einer Wiederholung nach „Alle getroffen"
 function missionBegins() {
   const i = game.missionIndex;
   renderer.loadMission(game);
   ui.cleared(null); ui.failed(null);
-  // Wer mit dem Finger spielt, bekommt in den ersten zwei Ansagen gesagt, wie es geht
-  const hint = !touchLayer.hidden && prefs.touch === 'tap' && hints < 2;
-  if (hint) hints++;
-  ui.briefing({ index: i, retry: game.retry, lives: game.lives, enemies: game.enemies.map((e) => e.type), touch: hint });
+  // Neue Feinde haben Vorrang, sonst einmal sagen, was in der Kiste liegt
+  const types = game.enemies.map((e) => e.type);
+  const foe = game.retry ? null : types.find((t) => ENEMY[t].first === i + 1);
+  const box = !foe && !game.retry && prefs.known < game.arsenal ? ROCKET_KINDS[prefs.known] : null;
+  if (box) { prefs.known++; save(); }
+  ui.briefing({ index: i, lives: game.lives, enemies: types, foe, box, keys: hints++ < 2 ? controlHints() : [] });
   if (client || game.retry) return;
   if (i > prefs.reached) { prefs.reached = i; save(); }
   killsBefore = game.players.map((p) => p?.kills || 0);
@@ -368,6 +389,11 @@ function simStep() {
   step(game, inputsFor(DT), DT);
 }
 
+function arm(kind) {
+  const n = ROCKET_KINDS.indexOf(kind) + 1;
+  if (n > prefs.arms) { prefs.arms = n; save(); }
+}
+
 function dispatch() {
   const events = drainEvents(game);
   if (!events.length) return;
@@ -378,9 +404,11 @@ function dispatch() {
       cleared = {
         kills: game.players.map((p, i) => p && [i, p.kills - killsBefore[i]]).filter(Boolean),
         bonus: events.some((x) => x.type === 'lifegain'),
+        news: events.filter((x) => x.type === 'unlock').map((x) => x.rocket),
       };
       ui.cleared({ label: missionName(e.index), ...cleared });
-    } else if (e.type === 'missionfail') ui.failed({ left: e.left });
+    } else if (e.type === 'unlock') arm(e.rocket);
+    else if (e.type === 'missionfail') ui.failed({ left: e.left });
     else if (e.type === 'over' || e.type === 'finale') {
       endT = 1.6;
       if (e.type === 'finale' && !prefs.open) { prefs.open = true; prefs.reached = Math.max(prefs.reached, FIRST_RUN); save(); }
@@ -777,7 +805,10 @@ function clientTimeline(t) {
     renderer.handleEvents(events, game);
     buzz(events);
     if (unlocked) audio.handleEvents(events);
-    for (const e of item.events) if (e.type === 'missionfail') ui.failed({ left: e.left });
+    for (const e of item.events) {
+      if (e.type === 'missionfail') ui.failed({ left: e.left });
+      else if (e.type === 'unlock') arm(e.rocket);
+    }
   }
 }
 
@@ -920,14 +951,13 @@ function sound() {
   audio.setEnemies(game.enemies.filter((e) => e.alive).map((e) => e.type));
   audio.setEngines([...game.players, ...game.enemies].filter((p) => p?.alive && Math.hypot(p.vx, p.vy) > 0.4).length);
 }
-// Ziellinie nur für die Menschen, die auf dieses Bild schauen
+// Sitzt da ein Mensch, der auf dieses Bild schaut? Nur für sie gibt es Ziellinie, Minen- und Raketenanzeige.
+const atThisScreen = (i) => (client ? i === client.lobby.seat : !!seats[i] && seats[i].device !== 'bot' && !seats[i].view);
 function pointers() {
   for (let i = 0; i < 4; i++) {
     const p = game?.players[i];
-    const seat = client ? client.lobby.seats[i] : seats[i];
-    const mine = client ? i === client.lobby.seat : seat && seat.device !== 'bot' && !seat.view;
-    if (state !== 'game' || paused || !p?.alive || !mine) { renderer.setPointer(i, null); continue; }
-    const at = input.pointerFor?.(client ? 'own' : seat.device, i);
+    if (state !== 'game' || paused || !p?.alive || !atThisScreen(i)) { renderer.setPointer(i, null); continue; }
+    const at = input.pointerFor?.(client ? 'own' : seats[i].device, i);
     renderer.setPointer(i, at || { x: p.x + Math.cos(p.aim) * 3.6, y: p.y + Math.sin(p.aim) * 3.6 });
   }
 }
@@ -966,7 +996,7 @@ function frame(t) {
   pointers();
   renderer.render(state === 'game' || state === 'end' ? game : null, paused ? 0 : dt);
   if (game && (state === 'game' || state === 'end')) {
-    ui.hud(game, renderer);
+    ui.hud(game, atThisScreen);
     ui.briefingFrame(state === 'game' && game.phase === 'briefing' && !paused ? game.phaseT : -1, motion.matches);
     if (state === 'game' && game.phase !== 'cleared') ui.cleared(null);
     if (state === 'game' && game.phase !== 'failed') ui.failed(null);
@@ -1056,6 +1086,7 @@ function boot() {
   addEventListener('blur', autoPause);
   document.addEventListener('visibilitychange', () => {
     keepAwake();
+    if (coarse.matches && unlocked) audio.sleep(document.hidden);
     if (client) { if (document.hidden) sendInput(REST); else client.link.wake(); return; }
     // Gastgeber am Handy: im Hintergrund steht alles still, also Pause für alle und Bescheid sagen
     away = document.hidden && coarse.matches && !!room.code;

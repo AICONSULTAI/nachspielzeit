@@ -131,15 +131,16 @@ export function createRenderer(canvas) {
       o.v.root.visible = !hidden(game, e);
     }
     for (const id of [...enemies.keys()]) if (!seen.has(id)) dropEnemy(id);
-    effects.syncShells(game.shells, dt);
+    effects.syncShells(game.shells, dt, game.players);
     effects.syncMines(game.mines, dt);
+    effects.syncBox(game.box);
     effects.syncAim(aims, dt);
   }
 
   // Aufstellung: besetzte Plätze rollen von hinten auf ihren Platz
   function syncLobby(dt) {
     for (const id of [...enemies.keys()]) dropEnemy(id);
-    effects.syncShells([], dt); effects.syncMines([], dt); effects.syncAim([], dt);
+    effects.syncShells([], dt); effects.syncMines([], dt); effects.syncBox(null); effects.syncAim([], dt);
     const taken = [0, 1, 2, 3].filter(i => lobby.seats[i]);
     const gap = width < height ? 2.7 : 3.6;
     for (let i = 0; i < 4; i++) {
@@ -180,6 +181,7 @@ export function createRenderer(canvas) {
         case 'bounce': effects.bounce(X, Z); break;
         case 'shellpop': effects.pop(X, Z); break;
         case 'minedrop': effects.puff(X, Z, 6, 0.4); break;
+        case 'boxtake': effects.take(X, Z, ev.rocket); break;
         case 'explode': effects.explode(X, Z, ev.r ?? 1.5); shake = Math.min(1, shake + 0.8); break;
         case 'corkbreak': {
           tiles.breakCork(ev.c, ev.r);
@@ -312,7 +314,7 @@ export function createRenderer(canvas) {
       Object.assign(insets, { top, bottom, left, right }); placeCamera();
     },
     setPointer(seat, p) { pointers[seat] = p ? { x: p.x, y: p.y, strong: !!p.strong } : null; },
-    setReducedMotion(b) { reduced = !!b; },
+    setReducedMotion(b) { reduced = !!b; effects.setStill(reduced); },
     setQuality(q) { quality = q; level = 0; frameAcc = frameN = 0; applyQuality(); placeCamera(); },
     // Messwerte zum Prüfen
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, level }),

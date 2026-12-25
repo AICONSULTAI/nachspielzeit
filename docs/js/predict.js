@@ -1,8 +1,7 @@
 // Der eigene Panzer am Gerät eines Mitspielers: fährt, zielt und schießt sofort, der Gastgeber berichtigt sanft.
 // Ohne das läge zwischen Daumen und Panzer jedes Mal der ganze Weg zum Gastgeber und zurück.
 // Reine Rechnung, kein DOM, kein Netz (siehe tests/predict.test.mjs).
-import { W, H, PLAYER_R, SHELL_R, PLAYER_BOUNCES, steerPlayer, muzzlePoint, resolveCircle, moveShell, angleDiff } from './sim.js';
-import { SHELL_SPEED } from './types.js';
+import { W, H, PLAYER_R, SHELL_R, ammo, steerPlayer, muzzlePoint, resolveCircle, moveShell, angleDiff } from './sim.js';
 
 const DT = 1 / 60;
 const JUMP = 1.2;               // so weit daneben: nicht gleiten, sondern umsetzen
@@ -141,10 +140,12 @@ export function createPredictor() {
         }
         trail.push({ at: now - (acc - DT) * 1000, x: p.x, y: p.y, dir: p.dir });
         if (!shot) continue;
-        const m = muzzlePoint(game, p), owner = { kind: 'p', id: p.id };
+        const m = muzzlePoint(game, p), owner = { kind: 'p', id: p.id }, own = game.players[p.id];
+        // geladene Raketen laut Anzeige, abzüglich derer, die hier schon fliegen
+        const a = ammo(own || p, (own?.rounds || 0) - ghosts.filter((b) => b.rocket).length);
         shown.push(now);
-        out.push({ type: 'fire', x: m ? m.x : p.x, y: m ? m.y : p.y, angle: p.aim, owner, rocket: false });
-        if (m) ghosts.push({ id: ids--, x: m.x, y: m.y, vx: Math.cos(p.aim) * SHELL_SPEED, vy: Math.sin(p.aim) * SHELL_SPEED, owner, rocket: false, bounces: PLAYER_BOUNCES, hops: 0, born: now });
+        out.push({ type: 'fire', x: m ? m.x : p.x, y: m ? m.y : p.y, angle: p.aim, owner, rocket: a.rocket });
+        if (m) ghosts.push({ id: ids--, x: m.x, y: m.y, vx: Math.cos(p.aim) * a.speed, vy: Math.sin(p.aim) * a.speed, owner, rocket: a.rocket, bounces: a.bounces, hops: 0, born: now });
       }
       while (trail.length && now - trail[0].at > KEEP_MS) trail.shift();
       return out;

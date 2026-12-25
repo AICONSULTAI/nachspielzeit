@@ -223,6 +223,19 @@ describe('Eingabe-Geräte ohne DOM', () => {
     key('keyup', 'KeyU');
   });
 
+  test('ein Druck, der kürzer war als ein Bild, zählt genau einmal', () => {
+    key('keydown', 'Space'); key('keyup', 'Space');
+    assert.equal(input.read('mouse', 0).mine, false, 'außerhalb des Spiels nicht');
+    input.setActive(true);
+    for (const [dev, code, what] of [['mouse', 'Space', 'mine'], ['arrows', 'ShiftRight', 'mine'], ['arrows', 'Enter', 'fire'], ['ijkl', 'KeyU', 'mine'], ['ijkl', 'KeyO', 'fire']]) {
+      input.read(dev, 0);
+      key('keydown', code); key('keyup', code);
+      assert.equal(input.read(dev, 0)[what], true, `${dev} ${what}`);
+      assert.equal(input.read(dev, 0)[what], false, `${dev} ${what} danach`);
+    }
+    input.setActive(false);
+  });
+
   test('Leertaste legt Mine bei der Maus', () => {
     key('keydown', 'Space');
     assert.equal(input.read('mouse', 0).mine, true);

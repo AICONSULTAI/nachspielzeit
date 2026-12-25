@@ -5,7 +5,7 @@ import {
   createGame, startMission, restartMission, step, drainEvents, dropMine, spawnEnemy, W, H, PLAYER_R, MINE_R, BRIEFING, FAILED, CLEARED, MINE_FUSE,
 } from '../docs/js/sim.js';
 import { traceShot, botInput } from '../docs/js/ai.js';
-import { ENEMY, SHELL_SPEED, ROCKET_SPEED, PLAYER_SPEED } from '../docs/js/types.js';
+import { ENEMY, SHELL_SPEED, ROCKET_SPEED, PLAYER_SPEED, ROCKETS } from '../docs/js/types.js';
 
 const DT = 1 / 60;
 const field = (...put) => { // put: [Zeichen, Spalte, Zeile]
@@ -40,7 +40,7 @@ describe('Fahren', () => {
     const g = calm(play(make())), p = g.players[0];
     p.x = 8; p.dir = 0;
     run(g, 0.5, [{ ...idle, mx: -1 }]);
-    assert.ok(p.x < 8 - 1.2);
+    assert.ok(p.x < 8 - PLAYER_SPEED * 0.4);
     assert.ok(Math.abs(p.dir) < 0.01);
   });
   test('Klötze und Löcher halten Panzer auf', () => {
@@ -249,6 +249,75 @@ describe('Feindpanzer', () => {
     const g = calm(play(make({ put: [['A', 16, 8], ['A', 12, 8]] }))), p = g.players[0];
     p.x = 6; p.y = 8.5;
     assert.equal(traceShot(g, 'e', g.enemies.find((e) => e.x > 15), Math.PI, false, 1).kind, 'e');
+  });
+});
+
+describe('Raketenkiste', () => {
+  const box = (g, kind, at = g.players[0]) => { g.box = { id: g.nextId++, x: at.x, y: at.y, kind, age: 1 }; };
+  test('kommt erst, wenn etwas freigeschaltet ist, und höchstens einmal je Einsatz', () => {
+    const drops = (arsenal) => { const g = calm(play(make({ arsenal }))); const ev = run(g, 15); return { g, n: ev.filter((e) => e.type === 'boxdrop').length }; };
+    assert.equal(drops(0).n, 0);
+    const { g, n } = drops(1);
+    assert.equal(n, 1); assert.equal(g.box.kind, 'rakete');
+    assert.equal(g.tiles[Math.floor(g.box.y) * W + Math.floor(g.box.x)], 0);
+    g.players[0].x = g.box.x; g.players[0].y = g.box.y;
+    assert.ok(run(g, 0.1).some((e) => e.type === 'boxtake' && e.id === 0));
+    assert.ok(!run(g, 20).some((e) => e.type === 'boxdrop'));
+  });
+  test('liegt nur, wo die Spieler ohne Sprengen hinkommen', () => {
+    const wall = Array.from({ length: H }, (_, r) => ['#', 9, r]);
+    for (let seed = 1; seed < 12; seed++) {
+      const g = calm(play(make({ put: [FAR, ...wall], arsenal: 2, seed })));
+      run(g, 10);
+      assert.ok(g.box.x < 9, `Kiste bei ${g.box.x}`);
+    }
+  });
+  test('Rakete: drei schnelle Schüsse ohne Abpraller, danach wieder gewöhnliche', () => {
+    const g = calm(play(make())), p = g.players[0];
+    p.x = 6; p.y = 8.5; box(g, 'rakete'); run(g, DT);
+    assert.deepEqual([p.load, p.rounds, g.box], ['rakete', 3, null]);
+    const shots = [];
+    for (let k = 0; k < 4; k++) { shots.push(...run(g, 0.05, [{ ...idle, aim: 0, fire: true }])); shots.push(...run(g, 4)); }
+    assert.deepEqual(shots.filter((e) => e.type === 'fire').map((e) => e.rocket), [true, true, true, false]);
+    assert.equal(shots.filter((e) => e.type === 'bounce').length, 1);   // nur das gewöhnliche Geschoss prallt ab
+    assert.deepEqual([p.load, p.rounds], [null, 0]);
+  });
+  test('Prallrakete: so schnell wie die von Grün und zwei Abpraller', () => {
+    const g = calm(play(make())), p = g.players[0];
+    p.x = 6; p.y = 8.5; box(g, 'prall'); run(g, DT);
+    run(g, DT, [{ ...idle, aim: 0, fire: true }]);
+    assert.equal(p.rounds, ROCKETS.prall.shots - 1);
+    assert.ok(Math.abs(Math.hypot(g.shells[0].vx, g.shells[0].vy) - ROCKET_SPEED) < 1e-6);
+    p.y = 2.5;
+    assert.equal(run(g, 8).filter((e) => e.type === 'bounce').length, 2);
+  });
+  test('getroffen oder neuer Einsatz: Ladung und Kiste sind weg', () => {
+    const g = calm(play(make({ arsenal: 2 }))), p = g.players[0];
+    p.load = 'prall'; p.rounds = 2; box(g, 'rakete', { x: 12, y: 8 });
+    startMission(g, 1);
+    assert.deepEqual([p.load, p.rounds, g.box], [null, 0, null]);
+  });
+  test('freigeschaltet wird mit dem geschafften Einsatz, und nur einmal', () => {
+    const missions = Array.from({ length: 13 }, () => field(FAR));
+    const won = (index, arsenal) => { const g = play(make({ missions, startMission: index, arsenal })); for (const e of g.enemies) e.alive = false; return [g, run(g, 0.1).filter((e) => e.type === 'unlock').map((e) => e.rocket)]; };
+    assert.deepEqual(won(ROCKETS.rakete.after - 2, 0)[1], []);
+    const [g, news] = won(ROCKETS.rakete.after - 1, 0);
+    assert.deepEqual(news, ['rakete']); assert.equal(g.arsenal, 1);
+    assert.deepEqual(won(ROCKETS.rakete.after - 1, 1)[1], []);
+    assert.deepEqual(won(ROCKETS.prall.after - 1, 1)[1], ['prall']);
+  });
+  test('die KI holt keine Punkte mit falscher Flugbahn: sie zielt mit dem, was geladen ist', () => {
+    const wall = Array.from({ length: 9 }, (_, r) => ['#', 12, r + 4]);
+    const g = calm(play(make({ put: [['B', 17, 8], ...wall], seats: [{ bot: true }] }))), p = g.players[0];
+    for (const e of g.enemies) { e.x = 17.5; e.y = 8.5; }
+    let bad = 0;
+    for (let i = 0; i < 20 / DT && g.phase === 'play'; i++) {
+      if (!p.rounds) { p.load = 'rakete'; p.rounds = 3; }
+      const inp = botInput(g, 0, DT);
+      if (inp.fire && !p.fireHeld && traceShot(g, 'p', p, inp.aim ?? p.aim, true, 0).kind === '#') bad++;
+      step(g, [inp], DT); drainEvents(g);
+    }
+    assert.ok(bad < 4, `${bad} Raketen in die Wand`);
   });
 });
 

@@ -1,26 +1,33 @@
 // DOM-Oberfläche über dem Canvas. Hält keinen Spielzustand, main.js gibt alles herein.
 import { drawQR } from './qr.js';
 import { CODE_LENGTH } from './remote.js';
+import { ROCKETS } from './types.js';
 
 export const NAMES = ['Blau', 'Rot', 'Orange', 'Hellblau'];
 export const COLORS = ['#2f6fe4', '#e23a32', '#ff8a1f', '#35cdec'];
 // Schrift auf der Spielerfarbe: Weiß auf Blau und Rot (auf Rot nur groß verwenden), sonst Tinte
 const ON_COLOR = ['#fff', '#fff', '#2b1d10', '#2b1d10'];
 
+// news: Satz in der Ansage, wenn der Typ zum ersten Mal auftaucht
 export const ENEMIES = {
-  braun: { name: 'Braun', color: '#8a5a34' },
-  grau: { name: 'Grau', color: '#74767d' },
-  tuerkis: { name: 'Türkis', color: '#1f8f86' },
-  gelb: { name: 'Gelb', color: '#e8bf1c' },
-  rosa: { name: 'Rosa', color: '#e0578f' },
-  gruen: { name: 'Grün', color: '#3f9b3a' },
-  violett: { name: 'Violett', color: '#7a45b8' },
-  weiss: { name: 'Weiß', color: '#f3f1ea' },
-  schwarz: { name: 'Schwarz', color: '#29292f' },
+  braun: { name: 'Braun', color: '#8a5a34', news: 'Braun steht still und zielt schlecht' },
+  grau: { name: 'Grau', color: '#74767d', news: 'Neu: Grau fährt, aber langsam' },
+  tuerkis: { name: 'Türkis', color: '#1f8f86', news: 'Neu: Türkis schießt schnelle Raketen' },
+  gelb: { name: 'Gelb', color: '#e8bf1c', news: 'Neu: Gelb legt Minen' },
+  rosa: { name: 'Rosa', color: '#e0578f', news: 'Neu: Rosa schießt drei Kugeln kurz hintereinander' },
+  gruen: { name: 'Grün', color: '#3f9b3a', news: 'Neu: Grüne Raketen prallen zweimal ab' },
+  violett: { name: 'Violett', color: '#7a45b8', news: 'Neu: Violett ist schnell, schießt viel und legt Minen' },
+  weiss: { name: 'Weiß', color: '#f3f1ea', news: 'Neu: Weiß wird unsichtbar' },
+  schwarz: { name: 'Schwarz', color: '#29292f', news: 'Neu: Schwarz rast, mit Raketen und Minen' },
 };
 
 export const missionName = (i) => `Einsatz ${i + 1}`;
 // Medaillen nach zerstörten Panzern, höchste zuerst
+// Raketenkiste: beim Freischalten, vor dem nächsten Einsatz
+const BOX_TEXT = {
+  rakete: ['Raketen freigeschaltet', `Rote Kiste holen: ${ROCKETS.rakete.shots} schnelle Raketen`],
+  prall: ['Prallraketen freigeschaltet', `Grüne Kiste holen: ${ROCKETS.prall.shots} Raketen, die abprallen`],
+};
 const MEDALS = [[125, 'platin', 'Platin'], [84, 'gold', 'Gold'], [32, 'silber', 'Silber'], [11, 'bronze', 'Bronze']];
 
 // kleine Zeichen aus den <symbol> in index.html
@@ -34,6 +41,8 @@ const icon = (id, color) => {
   n.append(use);
   return n;
 };
+
+const rocket = (kind) => { const n = icon('i-rocket'); n.classList.add(kind); return n; };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const el = (tag, cls, text) => {
@@ -263,7 +272,7 @@ export function createUI(on) {
   const dots = [0, 1, 2, 3].map((i) => {
     const d = el('li');
     d.style.setProperty('--c', COLORS[i]);
-    d.append(el('i'), el('b'));
+    d.append(el('i'), el('b'), el('span', 'ammo'));
     $('.hud-players').append(d);
     return d;
   });
@@ -281,7 +290,13 @@ export function createUI(on) {
     show('ready', true);
   }
 
-  function hud(game) {
+  // Vorrat eines Platzes: gelbe Scheiben sind Minen, dahinter die geladenen Raketen
+  function ammo(box, mines, load, rounds) {
+    box.replaceChildren(...[0, 1].map((i) => el('span', i < mines ? 'mine' : 'mine out')), ...Array.from({ length: rounds }, () => rocket(load)));
+  }
+
+  /** here(i): sitzt auf Platz i ein Mensch, der auf dieses Bild schaut? */
+  function hud(game, here) {
     // Wird mit den Daumen gespielt, steht die Leiste oben
     const top = !$('#touch').hidden || matchMedia('(pointer: coarse)').matches;
     sections.hud.classList.toggle('top', top);
@@ -307,20 +322,29 @@ export function createUI(on) {
       const p = game.players[i];
       d.hidden = !p;
       if (!p) return;
-      const sig = `${p.kills}|${p.alive}`;
+      const own = here(i), rounds = (own && p.rounds) || 0;
+      const sig = `${p.kills}|${p.alive}|${own ? p.minesLeft : ''}|${rounds}${p.load}`;
       if (d.dataset.sig === sig) return;
       d.dataset.sig = sig;
       d.classList.toggle('down', !p.alive);
       setText($('b', d), String(p.kills));
-      d.setAttribute('aria-label', `${NAMES[i]}: ${p.kills} Abschüsse${p.alive ? '' : ', getroffen'}`);
+      $('.ammo', d).hidden = !own || !p.alive;
+      if (own) ammo($('.ammo', d), p.minesLeft, p.load, rounds);
+      if (own && $('.nsz-mine')) $('.nsz-mine').dataset.left = p.minesLeft;
+      d.setAttribute('aria-label', `${NAMES[i]}: ${p.kills} Abschüsse${p.alive ? '' : ', getroffen'}${own ? `, ${p.minesLeft} Minen, ${rounds} Raketen` : ''}`);
     });
   }
 
   /* ---------- Ansage vor dem Einsatz ---------- */
   $('.briefing-team').prepend(icon('i-tank', '#fffaf0'));
-  function briefing({ index, lives, enemies, touch }) {
+  function briefing({ index, lives, enemies, foe, box, keys }) {
     hideGo();
-    $('.touch-hint').hidden = !touch;
+    const hint = $('.keys-hint'), news = $('.briefing-new');
+    hint.hidden = !keys.length;
+    hint.replaceChildren(...keys.flatMap(([key, what]) => [el('b', '', key), ` ${what} `]));
+    news.hidden = !foe && !box;
+    if (foe) news.replaceChildren(icon('i-tank', ENEMIES[foe].color), ENEMIES[foe].news);
+    else if (box) news.replaceChildren(rocket(box), BOX_TEXT[box][1]);
     setText($('.briefing-num'), missionName(index));
     const count = Array.isArray(enemies) ? enemies.length : enemies;
     setText($('.briefing-foes'), `Feindpanzer: ${count}`);
@@ -353,6 +377,9 @@ export function createUI(on) {
     hideGo();
     $('#cleared .scorelist').replaceChildren(...data.kills.map(([i, n]) => playerItem(i, n)));
     $('.spare').hidden = !data.bonus;
+    const kind = data.news?.at(-1), won = $('.unlocked');
+    won.hidden = !kind;
+    if (kind) won.replaceChildren(rocket(kind), BOX_TEXT[kind][0]);
     return show('cleared', true);
   }
   $('.failed-team').prepend(icon('i-tank', '#fffaf0'));

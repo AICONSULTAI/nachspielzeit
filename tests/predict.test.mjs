@@ -66,7 +66,7 @@ function play({ way = 50, wobble = 0, loss = 0, seconds = 6, thumb, mission = 0,
     pre.show(game, 1, clock.delay);
     if (want.tap || now - sentAt >= INPUT_MS - 1) { sentAt = now; post(toHost, now, { n: ++n, mx: want.mx, my: want.my, aim: want.aim, autoAim: false, fire: want.fire, mine: false, fc: shots }); pre.sent(n, now); }
     const o = game.players[1];
-    frames.push({ now, x: o.x, y: o.y, aim: o.aim, active: pre.active, shells: game.shells.map((b) => ({ id: b.id, x: b.x, y: b.y, own: b.owner.kind === 'p' })) });
+    frames.push({ now, x: o.x, y: o.y, aim: o.aim, active: pre.active, shells: game.shells.map((b) => ({ id: b.id, x: b.x, y: b.y, own: b.owner.kind === 'p', rocket: b.rocket })) });
   }
   return { host, game, frames, truth, pre, clock, knalls, hostShots };
 }
@@ -116,6 +116,19 @@ describe('Eigener Panzer beim Mitspieler', () => {
     const path = seen.map((f) => f.shells.find((b) => b.own)).filter(Boolean);
     const steps = path.slice(1).map((b, i) => b.x - path[i].x);
     assert.ok(Math.min(...steps) > -0.02 && Math.max(...steps) < 0.25, `Schritte von ${Math.min(...steps)} bis ${Math.max(...steps)}`);
+  });
+
+  test('geladene Raketen fliegen sofort als Raketen los, danach wieder gewöhnliche Geschosse', () => {
+    let next = 1200, n = 0;
+    const r = play({
+      way: 60, wobble: 10, seconds: 7, tune: (host) => { host.players[1].load = 'rakete'; host.players[1].rounds = 2; },
+      thumb: (now) => { const tap = now >= next && n < 3; if (tap) { next += 1700; n++; } return { aim: 0, tap }; },
+    });
+    assert.equal(r.hostShots, 3); assert.equal(r.knalls, 3);
+    assert.equal(r.host.players[1].rounds, 0);
+    const first = [1200, 2900, 4600].map((at) => r.frames.find((f) => f.now > at + 20 && f.shells.some((b) => b.own)));
+    assert.ok(first.every((f, i) => f.now - [1200, 2900, 4600][i] < 60), 'sofort zu sehen');
+    assert.deepEqual(first.map((f) => f.shells.findLast((b) => b.own).rocket), [true, true, false]);
   });
 
   test('der Turm folgt sofort', () => {

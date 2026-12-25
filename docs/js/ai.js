@@ -1,6 +1,6 @@
 // Kettenreaktion: Verhalten der Feindpanzer und der KI-Mitspieler.
 // Importierte Konstanten nur in Funktionen benutzen (Zirkelimport mit sim.js).
-import { W, H, PLAYER_R, SHELL_R, MINE_R, MUZZLE, MAX_SHELLS, PLAYER_BOUNCES, moveShell, angleDiff, blockedForVehicle } from './sim.js';
+import { W, H, PLAYER_R, SHELL_R, MINE_R, MUZZLE, MAX_SHELLS, ammo, moveShell, angleDiff, blockedForVehicle } from './sim.js';
 import { ENEMY, SHELL_SPEED, ROCKET_SPEED } from './types.js';
 
 const TAU = Math.PI * 2;
@@ -291,7 +291,8 @@ export function botInput(game, playerId, dt) {
   if (game.phase !== 'play') return out;
 
   if (s.ready && s.fireT <= 0 && Math.abs(d) < 0.04) {
-    if (traceShot(game, 'p', p, out.aim, false, PLAYER_BOUNCES, 0).kind === 'e') {
+    const a = ammo(p);
+    if (traceShot(game, 'p', p, out.aim, a.rocket, a.bounces, 0).kind === 'e') {
       let n = 0;
       for (const b of game.shells) if (b.owner.kind === 'p' && b.owner.id === playerId) n++;
       if (n < MAX_SHELLS - 1) { out.fire = true; s.fireT = 0.45 + rng() * 0.5; }
@@ -346,17 +347,18 @@ function nearestCork(game, p, target) {
 function botAim(game, p, s, target, rng) {
   s.ready = false;
   if (!target) return;
+  const a = ammo(p);
   if (lineOfSight(game, p.x, p.y, target.x, target.y)) {
-    const lead = Math.hypot(target.x - p.x, target.y - p.y) / SHELL_SPEED * 0.75;
+    const lead = Math.hypot(target.x - p.x, target.y - p.y) / a.speed * 0.75;
     s.aim = Math.atan2(target.y + target.vy * lead - p.y, target.x + target.vx * lead - p.x) + (rng() - 0.5) * 0.1;
     s.ready = true;
     return;
   }
   // über die Bande: letzte Lösung prüfen, sonst weitersuchen
-  if (traceShot(game, 'p', p, s.aim, false, PLAYER_BOUNCES, 0).kind === 'e') { s.ready = true; return; }
+  if (traceShot(game, 'p', p, s.aim, a.rocket, a.bounces, 0).kind === 'e') { s.ready = true; return; }
   for (let k = 0; k < 14; k++) {
     s.scan += 2.39996;
-    if (traceShot(game, 'p', p, s.scan, false, PLAYER_BOUNCES, -0.1).kind === 'e') { s.aim = angleDiff(s.scan, 0); s.ready = true; return; }
+    if (traceShot(game, 'p', p, s.scan, a.rocket, a.bounces, -0.1).kind === 'e') { s.aim = angleDiff(s.scan, 0); s.ready = true; return; }
   }
   s.aim = Math.atan2(target.y - p.y, target.x - p.x);
 }

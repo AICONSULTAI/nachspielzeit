@@ -21,6 +21,8 @@ stehen und kleine Spielzeugpanzer fahren. Wenig Teile, viel Licht. Keine Gesicht
 - **Geschoss:** helle, kurze Kapsel (`#f4f1e8`, grauer Boden) mit dünner weißer Rauchspur. **Rakete:** schlanker, mit orangefarbener Flamme
   und dichterer Spur, sofort als schnell erkennbar.
 - **Mine:** flache gelbe Scheibe mit dunklem Rand, blinkt in den letzten 3 s immer schneller rot.
+- **Raketenkiste:** rot (Rakete) oder grün (Prallrakete) mit weißer Bauchbinde, daraus ragt eine große Rakete und dreht sich
+  langsam. Fällt von oben herein, danach ein heller Ring am Boden. Geladene Raketen schauen vorn aus dem Rohr.
 - **Explosion:** runder weißer Blitz, orange-gelbe Bälle, weicher grauer Rauch, 0,6 s. Mine: gleich, aber so groß wie ihr
   Wirkradius, damit man ihn lernt.
 - **X-Marke:** zwei gekreuzte Striche in Panzerfarbe, flach auf dem Boden, weiß umrandet bei Spielern.

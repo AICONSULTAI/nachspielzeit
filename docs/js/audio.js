@@ -1,7 +1,7 @@
 // Audio: alles per WebAudio synthetisiert, keine Dateien.
 // Stil: kleiner Spielzeug-Militärmarsch, trocken und knapp, leicht verschmitzt. Eigene Komposition in d-Moll.
-// Die Marschtrommel läuft immer; jeder lebende Feindtyp schaltet am Taktanfang seine eigene Stimme dazu.
-// Alle Stimmen teilen dieselbe Harmoniefolge (8 Takte) und liegen in verschiedenen Registern.
+// Trommel, Bass und das Marschthema laufen immer (32 Takte: Thema, Antwort, heller Mittelteil in F-Dur, Thema).
+// Jeder lebende Feindtyp schaltet am Taktanfang seine eigene Stimme dazu.
 
 const BPM = 115;                 // Marschtempo
 const BPM_SCHWARZ = 120;         // Schwarz zieht leicht an
@@ -9,8 +9,8 @@ const BPM_LOBBY = 112;
 const FIELD_W = 22;              // Spalten des Spielfelds (für die Stereoposition)
 const MAX_VOICES = 14;           // gleichzeitige Effekte
 const SFX_LEVEL = 2.1;           // Geräusche klar vor der Musik
-const MUSIC_LEVEL = 0.52;
-const LOBBY_LEVEL = 0.42;
+const MUSIC_LEVEL = 0.7;
+const LOBBY_LEVEL = 0.75;
 const TYPES = ['braun', 'grau', 'tuerkis', 'gelb', 'rosa', 'gruen', 'violett', 'weiss', 'schwarz'];
 
 /** Notenname (z. B. "C#4", "Bb3") → MIDI-Nummer. C4 = 60, A4 = 69. */
@@ -25,7 +25,7 @@ const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const panFor = (x) => (Number.isFinite(x) ? Math.max(-1, Math.min(1, (x / FIELD_W) * 2 - 1)) * 0.75 : 0);
 const jit = (f) => f * (1 + (Math.random() - 0.5) * 0.05);
 
-/** Stimme als Text: 8 Takte, getrennt durch "|". "A4:2" = Note für 2 Sechzehntel, "r:n" = Pause. */
+/** Stimme als Text: Takte, getrennt durch "|". "A4:2" = Note für 2 Sechzehntel, "r:n" = Pause. */
 function phrase(text) {
   return text.split('|').map((bar, b) => {
     const arr = new Array(16).fill(null);
@@ -43,23 +43,45 @@ function phrase(text) {
 const LEVEL = { braun: 0.9, grau: 1.8, tuerkis: 1.5, gelb: 1.7, rosa: 1.7, gruen: 1.1, violett: 1.1, weiss: 1.5, schwarz: 1 };
 const notes = (s) => s.split(' ').map(midiOf);
 
-// ----- Harmonie: Dm Dm Gm A7 | Dm Bb Em7b5 A7 -----
-const BASS = ['D2', 'D2', 'G2', 'A2', 'D2', 'Bb1', 'E2', 'A1'].map(midiOf);
-const FIFTH = ['A1', 'A1', 'D2', 'E2', 'A1', 'F2', 'Bb1', 'E2'].map(midiOf);
-const MID = [notes('D4 F4 A4'), notes('D4 F4 A4'), notes('D4 G4 Bb4'), notes('C#4 E4 G4'),
-  notes('D4 F4 A4'), notes('D4 F4 Bb4'), notes('D4 E4 Bb4'), notes('C#4 G4 A4')];
-const LOW = ['D3', 'D3', 'G2', 'A2', 'D3', 'Bb2', 'E3', 'A2'].map(midiOf);
+// ----- Harmonie: Bass, Quinte, drei Mittelstimmen, tiefer Grundton -----
+const chord = (bass, fifth, mid, low) => ({ bass: midiOf(bass), fifth: midiOf(fifth), mid: notes(mid), low: midiOf(low) });
+const CHORDS = {
+  Dm: chord('D2', 'A1', 'D4 F4 A4', 'D3'), Gm: chord('G2', 'D2', 'D4 G4 Bb4', 'G2'), A7: chord('A1', 'E2', 'C#4 G4 A4', 'A2'),
+  Bb: chord('Bb1', 'F2', 'D4 F4 Bb4', 'Bb2'), Eh: chord('E2', 'Bb1', 'D4 E4 Bb4', 'E3'), F: chord('F2', 'C2', 'C4 F4 A4', 'F2'),
+  C7: chord('C2', 'G2', 'C4 E4 Bb4', 'C3'), D7: chord('D2', 'A1', 'C4 F#4 A4', 'D3'),
+};
+const BARS = 32;
+const SONG = `Dm Dm Gm A7 Dm Bb Eh A7  Dm Dm Gm A7 Dm Gm C7 C7
+  F C7 F D7 Gm Bb Eh A7  Dm Dm Gm A7 Dm Bb Eh A7`.split(/\s+/).map((n) => CHORDS[n]);
+// Basslauf am Ende jeder vierten Zeile, führt in den nächsten Takt
+const WALK = { 3: 'G2 E2', 7: 'B1 C#2', 11: 'G2 E2', 15: 'D2 E2', 19: 'E2 F#2', 23: 'B1 C#2', 27: 'G2 E2', 31: 'B1 C#2' };
+for (const k of Object.keys(WALK)) WALK[k] = notes(WALK[k]);
 
-// Gestopfte Trompete (Türkis): Ruf in den ungeraden, Nachsatz in den geraden Takten
-const TRUMPET = phrase(`r:4 F4:2 G4:1 r:1 A4:4 r:4 | r:12 E4:1 F4:1 r:2 |
-  r:4 Bb4:2 A4:1 r:1 G4:2 D4:2 r:4 | E4:3 r:1 G4:3 r:1 C#4:6 r:2 |
-  r:2 D4:2 A4:2 r:2 G#4:1 A4:3 r:4 | F4:4 r:4 D4:2 r:2 F4:2 r:2 |
-  r:4 G4:2 Bb4:2 D5:4 r:4 | C#5:2 r:2 A4:2 r:10`);
-// Piccolo (Rosa): freche Antworten
-const PICCOLO = phrase(`r:16 | r:6 A5:1 Bb5:1 A5:2 r:2 F5:2 r:2 |
-  r:16 | r:8 G5:1 F5:1 E5:2 r:2 A5:2 |
-  r:12 D5:1 E5:1 F5:2 | r:4 D6:2 r:2 Bb5:1 C6:1 D6:2 r:4 |
-  r:16 | r:6 E5:1 F5:1 G5:1 G#5:1 A5:2 r:4`);
+// ----- Das Marschthema -----
+const THEME_A = `D4:3 r:1 D4:1 r:1 F4:2 A4:3 r:1 F4:2 r:2 | G4:2 F4:2 E4:2 D4:2 A4:4 r:4 |
+  Bb4:3 r:1 A4:1 r:1 G4:2 D4:3 r:1 G4:2 r:2 | F4:2 E4:2 D4:2 C#4:2 E4:4 r:4 |
+  D4:3 r:1 D4:1 r:1 F4:2 A4:3 r:1 D5:2 r:2 | C5:2 Bb4:2 A4:2 G4:2 F4:4 r:2 D4:2 |
+  E4:2 r:1 E4:1 G4:2 r:2 Bb4:2 r:1 Bb4:1 A4:2 G4:2 | G4:2 F4:2 E4:2 C#4:2 A4:3 r:5`;
+const THEME = phrase(`${THEME_A} |
+  D4:3 r:1 D4:1 r:1 F4:2 A4:3 r:1 F4:2 r:2 | G4:2 F4:2 E4:2 D4:2 A4:2 r:1 A4:1 D5:2 r:2 |
+  D5:3 r:1 C5:1 r:1 Bb4:2 G4:3 r:1 Bb4:2 r:2 | A4:2 G4:2 F4:2 E4:2 C#4:4 r:4 |
+  D4:2 E4:2 F4:2 G4:2 A4:3 r:1 A4:1 r:1 D5:2 | Bb4:3 r:1 A4:1 r:1 G4:2 D5:4 r:4 |
+  C5:2 Bb4:2 A4:2 G4:2 E4:3 r:1 G4:2 r:2 | C5:3 r:1 C5:1 r:1 C5:1 r:1 C5:2 D5:2 E5:2 r:2 |
+  F5:6 r:2 C5:2 A4:2 C5:2 F5:2 | E5:6 r:2 C5:2 G4:2 C5:2 E5:2 |
+  F5:4 G5:2 A5:2 G5:2 F5:2 C5:4 | A4:3 r:1 D5:1 r:1 F#5:2 A5:4 r:4 |
+  Bb5:4 A5:2 G5:2 D5:6 r:2 | F5:4 D5:2 F5:2 Bb5:4 r:4 |
+  G5:2 r:2 E5:2 r:2 Bb4:2 r:2 D5:2 r:2 | C#5:2 E5:2 G5:2 E5:2 A5:3 r:5 | ${THEME_A}`);
+// Gestopfte Trompete (Türkis): Rufe in den Lücken des Themas, im Mittelteil eine Gegenstimme
+const CALLS = `r:16 | r:12 A4:1 r:1 D5:2 | r:16 | r:12 A4:1 r:1 C#5:2 | r:16 | r:8 r:4 F4:2 r:2 | r:16 | r:11 A4:1 A4:1 r:1 A4:2`;
+const TRUMPET = phrase(`${CALLS} | r:16 | r:16 | r:16 | r:12 E4:1 r:1 A4:2 | r:16 | r:12 G4:1 r:1 Bb4:2 | r:14 C5:2 | r:16 |
+  A4:12 r:4 | Bb4:12 r:4 | A4:8 C5:6 r:2 | r:12 A4:1 r:1 D5:2 | D5:6 r:2 Bb4:6 r:2 | D5:8 F5:6 r:2 |
+  r:2 Bb4:2 r:2 G4:2 r:2 E4:2 r:4 | r:12 E4:1 r:1 G4:2 | ${CALLS}`);
+// Piccolo (Rosa): freche Antworten eine Oktave darüber
+const CHIRPS = `r:16 | r:6 A5:1 Bb5:1 A5:2 r:2 F5:2 r:2 | r:16 | r:8 G5:1 F5:1 E5:2 r:2 A5:2 |
+  r:12 D5:1 E5:1 F5:2 | r:4 D6:2 r:2 Bb5:1 C6:1 D6:2 r:4 | r:16 | r:6 E5:1 F5:1 G5:1 G#5:1 A5:2 r:4`;
+const PICCOLO = phrase(`${CHIRPS} | r:16 | r:16 | r:16 | r:8 G5:1 F5:1 E5:2 r:2 A5:2 | r:16 | r:12 D6:1 Bb5:1 G5:2 | r:16 | r:16 |
+  r:8 C6:1 r:1 A5:1 r:1 C6:2 r:2 | r:8 Bb5:1 r:1 G5:1 r:1 C6:2 r:2 | r:16 | r:12 D6:1 C6:1 A5:1 F#5:1 |
+  r:8 G5:1 A5:1 Bb5:1 C6:1 D6:2 r:2 | r:12 D6:1 r:1 F6:1 r:1 | r:16 | r:8 A5:1 B5:1 C#6:1 D6:1 E6:2 r:2 | ${CHIRPS}`);
 // Lobby: ruhiges Xylofon, dann gestopfte Trompete
 const LOBBY_XYLO = phrase(`D5:4 r:2 A4:2 F5:4 r:4 | E5:2 D5:2 r:4 A4:4 r:4 |
   D5:4 r:2 Bb4:2 G5:4 r:4 | E5:2 C#5:2 r:12 |
@@ -234,6 +256,14 @@ export function createAudio() {
     lp.connect(g);
     for (const k of [0.996, 1.004]) tone(lp, t, t + dur + 0.09, 'sawtooth', hz(m) * k);
   }
+  /** Klarinette: hohl und rund, trägt das Thema auch auf kleinen Lautsprechern. */
+  function clarinet(out, t, m, dur, v = 1) {
+    const g = held(t, 0.1 * v, 0.02, dur, 0.8, 0.04, out);
+    const lp = biquad('lowpass', 2400, 0.8);
+    lp.connect(g);
+    const o = tone(lp, t, t + dur + 0.06, 'square', hz(m));
+    if (dur > 0.3) tone(gainNode(hz(m) * 0.006, o.frequency), t + 0.18, t + dur + 0.06, 'sine', 5.2);
+  }
   function piccolo(out, t, m, dur, v = 1) {
     const g = held(t, 0.085 * v, 0.018, dur, 0.8, 0.035, out);
     const end = t + dur + 0.05;
@@ -276,15 +306,13 @@ export function createAudio() {
   // ----- Stimmen je Feindtyp: (Ausgang, Zeit, Sechzehntel im Takt, Takt 0..7, Sechzehnteldauer) -----
   const PARTS = {
     braun(out, t, p, bar, six) {                       // Tuba-Marschbass
-      if (p === 0) tuba(out, t, BASS[bar], six * 2.4);
-      if (p === 8) tuba(out, t, FIFTH[bar], six * 2.4);
-      if (bar === 3 && p === 12) tuba(out, t, midiOf('G2'), six * 1.6, 0.8);
-      if (bar === 3 && p === 14) tuba(out, t, midiOf('E2'), six * 1.6, 0.8);
-      if (bar === 7 && p === 12) tuba(out, t, midiOf('B1'), six * 1.6, 0.8);
-      if (bar === 7 && p === 14) tuba(out, t, midiOf('C#2'), six * 1.6, 0.8);
+      if (p === 0) tuba(out, t, SONG[bar].bass, six * 2.4);
+      if (p === 8) tuba(out, t, SONG[bar].fifth, six * 2.4);
+      if (WALK[bar] && p === 12) tuba(out, t, WALK[bar][0], six * 1.6, 0.8);
+      if (WALK[bar] && p === 14) tuba(out, t, WALK[bar][1], six * 1.6, 0.8);
     },
     grau(out, t, p, bar) {                             // Pizzicato-Nachschlag
-      if (p % 8 === 4) { pizz(out, t, MID[bar][0], 0.7); pizz(out, t, MID[bar][1], 0.7); }
+      if (p % 8 === 4) { pizz(out, t, SONG[bar].mid[0], 0.7); pizz(out, t, SONG[bar].mid[1], 0.7); }
     },
     tuerkis(out, t, p, bar, six) {                     // gestopfte Trompete
       const n = TRUMPET[bar][p];
@@ -293,49 +321,65 @@ export function createAudio() {
     gelb(out, t, p, bar) {                             // huschendes Xylofon
       const fig = bar % 2 ? { 2: 2, 4: 1, 6: 0, 11: 1, 12: 2, 14: 3 } : { 0: 0, 3: 1, 6: 2, 8: 3, 10: 2, 11: 1 };
       const i = fig[p];
-      if (i !== undefined) xylo(out, t, (i === 3 ? MID[bar][0] + 12 : MID[bar][i]) + 12, 0.75);
+      if (i !== undefined) xylo(out, t, (i === 3 ? SONG[bar].mid[0] + 12 : SONG[bar].mid[i]) + 12, 0.75);
     },
     rosa(out, t, p, bar, six) {                        // Piccolo
       const n = PICCOLO[bar][p];
       if (n) piccolo(out, t, n.m, n.len * six * 0.85);
     },
     gruen(out, t, p, bar, six) {                       // Pauke
-      if (p === 0) timpani(out, t, LOW[bar], 0.9);
-      if ((bar === 1 || bar === 5) && (p === 11 || p === 14)) timpani(out, t, LOW[bar], 0.5, 0.25);
-      if ((bar === 3 || bar === 7) && p >= 10) {
+      const { low } = SONG[bar];
+      if (p === 0) timpani(out, t, low, 0.9);
+      if (bar % 4 === 1 && (p === 11 || p === 14)) timpani(out, t, low, 0.5, 0.25);
+      if (bar % 4 === 3 && p >= 10) {
         const v = 0.25 + (p - 10) * 0.09;
-        timpani(out, t, LOW[bar], v, 0.18);
-        timpani(out, t + six / 2, LOW[bar], v, 0.18);
+        timpani(out, t, low, v, 0.18);
+        timpani(out, t + six / 2, low, v, 0.18);
       }
     },
     violett(out, t, p, bar, six) {                     // drängendes tiefes Ostinato, Posaunenschweller
       const fig = [0, null, 0, 1, 0, null, 0, null, 7, null, 6, 0, 0, null, 1, null];
-      if (fig[p] !== null) pizz(out, t, LOW[bar] + fig[p], p % 4 === 0 ? 0.85 : 0.55);
+      if (fig[p] !== null) pizz(out, t, SONG[bar].low + fig[p], p % 4 === 0 ? 0.85 : 0.55);
       if (bar % 2 === 1 && p === 8) {
-        brass(out, t, MID[bar][0] - 12, six * 7, 0.55, 1100);
-        brass(out, t, MID[bar][1] - 12, six * 7, 0.55, 1100);
+        brass(out, t, SONG[bar].mid[0] - 12, six * 7, 0.55, 1100);
+        brass(out, t, SONG[bar].mid[1] - 12, six * 7, 0.55, 1100);
       }
     },
     weiss(out, t, p, bar, six) {                       // Flüstern und einzelne Klopfer
-      if (p === 0) ghost(out, t, MID[bar][2] + 12, six * 16);
+      if (p === 0) ghost(out, t, SONG[bar].mid[2] + 12, six * 16);
       if (p === 7 || (bar % 2 && p === 9)) wood(out, t, 1500, 0.35);
     },
     schwarz(out, t, p, bar, six) {                     // schwere Blechstöße, doppelte Trommel
       if (p === 0 || p === 6 || p === 10) {
         const d = p === 0 ? six * 3.5 : six * 1.8;
-        brass(out, t, LOW[bar], d, 0.95);
-        brass(out, t, LOW[bar] + 7, d, 0.6);
+        brass(out, t, SONG[bar].low, d, 0.95);
+        brass(out, t, SONG[bar].low + 7, d, 0.6);
       }
-      if ((bar === 3 || bar === 7) && p >= 12 && p % 2 === 0) brass(out, t, LOW[bar] + (p - 12) / 2 + 1, six * 1.6, 0.8);
+      if (bar % 4 === 3 && p >= 12 && p % 2 === 0) brass(out, t, SONG[bar].low + (p - 12) / 2 + 1, six * 1.6, 0.8);
       if (p === 4 || p === 12) bassDrum(out, t, 0.55);
       if (p % 4 === 3) snare(out, t, 0.22);
     },
   };
 
-  /** Grundschicht: Marschtrommel (Figuren und Wirbel), große Trommel, ohne Braun eine leise Tuba. */
-  function drums(out, t, p, bar, six) {
+  /** Das Thema: Posaune und Klarinette, im Mittelteil Klarinette mit Xylofon. quiet: nur eine ferne Klarinette. */
+  function theme(out, t, p, bar, six, quiet) {
+    const n = THEME[bar][p];
+    if (!n) return;
+    const dur = n.len * six * 0.86;
+    if (quiet) { clarinet(out, t, n.m, dur, 0.9); return; }
+    const mid = bar >= 16 && bar < 24;
+    clarinet(out, t, n.m, dur, mid ? 1.5 : 1.25);
+    if (mid) xylo(out, t, n.m, 1);
+    else brass(out, t, n.m, dur, 1.5, 2300);
+    if (bar >= 8 && !mid) clarinet(out, t, n.m + 12, dur, bar < 16 ? 0.35 : 0.5);
+  }
+
+  /** Grundschicht: Marschtrommel (Figuren und Wirbel), große Trommel, Bass und Nachschlag, solange Braun und Grau fehlen. */
+  function drums(out, t, p, at, six) {
+    const bar = at % 8;
     if (p === 0 || p === 8) bassDrum(out, t, p === 0 ? 0.9 : 0.65);
-    if (!has('braun') && p === 0) tuba(out, t, BASS[bar], six * 2, 0.45);
+    if (!has('braun') && p % 8 === 0) tuba(out, t, p ? SONG[at].fifth : SONG[at].bass, six * 2, 0.6);
+    if (!has('grau') && p % 8 === 4) for (const m of SONG[at].mid.slice(0, 2)) pizz(out, t, m, 0.55);
     // X = betont, x = normal, o = leise
     const figs = ['X...X.ooX...X.x.', 'X...X.ooX.xxX...', 'X..oX.x.X...xxx.'];
     const fig = bar === 3 ? 'X...X.ooX.x.' : bar === 7 ? 'X.ooX.x.' : figs[bar % 3];
@@ -355,20 +399,20 @@ export function createAudio() {
     if (p === 4 || p === 12) wood(out, t, 950, 0.4);
     if (p === 8 || p === 11 || p === 14) snare(out, t, 0.22);
     if (bar % 2 === 1 && p === 8) roll(out, t + six * 0.5, six * 7, 0.06, 0.45);
-    if (!has('braun') && p === 0) tuba(out, t, BASS[bar], six * 6, 0.4);
+    if (!has('braun') && p === 0) tuba(out, t, SONG[bar].bass, six * 6, 0.45);
   }
 
   function lobbyStep(out, t, p, bar, six) {
     if (p === 0) bassDrum(out, t, 0.45);
     if (p === 4 || p === 12) snare(out, t, 0.3);
     if (p === 14 || (bar % 4 === 3 && p === 15)) snare(out, t, 0.15);
-    if (p === 0) tuba(out, t, BASS[bar], six * 3, 0.6);
-    if (p === 8) tuba(out, t, FIFTH[bar], six * 3, 0.5);
-    if (p % 8 === 4) pizz(out, t, MID[bar][1], 0.45);
+    if (p === 0) tuba(out, t, SONG[bar].bass, six * 3, 0.6);
+    if (p === 8) tuba(out, t, SONG[bar].fifth, six * 3, 0.5);
+    if (p % 8 === 4) pizz(out, t, SONG[bar].mid[1], 0.45);
     const x = LOBBY_XYLO[bar][p];
-    if (x) xylo(out, t, x.m, 0.6);
+    if (x) { xylo(out, t, x.m, 0.9); clarinet(out, t, x.m, x.len * six * 0.8, 0.45); }
     const n = LOBBY_TRUMPET[bar][p];
-    if (n) trumpet(out, t, n.m, n.len * six * 0.85, 0.5);
+    if (n) { trumpet(out, t, n.m, n.len * six * 0.85, 0.8); clarinet(out, t, n.m, n.len * six * 0.85, 0.4); }
   }
 
   // ----- Ablauf der Musik -----
@@ -380,7 +424,8 @@ export function createAudio() {
     if (r.mode !== 'game') return;
     const first = !r.started;
     r.started = true;
-    r.thin = total === 1;
+    r.most = Math.max(r.most, total);
+    r.thin = total === 1 && r.most > 1;               // war es von Anfang an nur einer, spielt die ganze Kapelle
     let n = 0;
     for (const type of TYPES) {
       const l = r.layers[type];
@@ -398,10 +443,11 @@ export function createAudio() {
 
   function scheduleStep(r, t, six) {
     const p = r.step % 16;
-    const bar = (r.step >> 4) % 8;
-    if (r.mode === 'lobby') { lobbyStep(r.sum, t, p, bar, six); return; }
+    const bar = (r.step >> 4) % BARS;
+    if (r.mode === 'lobby') { lobbyStep(r.sum, t, p, bar % 8, six); return; }
     if (r.thin) tension(r.sum, t, p, bar, six);
     else drums(r.sum, t, p, bar, six);
+    theme(r.sum, t, p, bar, six, r.thin);
     for (const type of TYPES) {
       const l = r.layers[type];
       if (l.on || t < l.until) PARTS[type](l.gain, t, p, bar, six);
@@ -454,7 +500,7 @@ export function createAudio() {
     const sum = gainNode(1, gain);
     const layers = {};
     if (mode === 'game') for (const type of TYPES) layers[type] = { gain: gainNode(0, sum), on: false, until: 0 };
-    run = { mode, gain, sum, layers, thin: false, started: false, step: 0, next: now + delay, bpm: BPM };
+    run = { mode, gain, sum, layers, thin: false, most: 0, started: false, step: 0, next: now + delay, bpm: BPM };
     tick();
   }
 
@@ -633,6 +679,20 @@ export function createAudio() {
         xylo(v.out, v.t + 0.28, midiOf('D6'), 0.9);
       }
     },
+    boxdrop(ev) {                                        // Kiste landet: Holz und zwei helle Töne
+      const v = voice('boxdrop', ev.x, 0.6, 1);
+      if (!v) return;
+      wood(v.out, v.t + 0.32, 620, 2);
+      wood(v.out, v.t + 0.44, 760, 1.1);
+      xylo(v.out, v.t + 0.34, midiOf('A5'), 0.9);
+      xylo(v.out, v.t + 0.44, midiOf('E6'), 0.9);
+    },
+    boxtake(ev) {                                        // eingesammelt: schnell hinauf
+      const v = voice('boxtake', ev.x, 0.6, 2);
+      if (!v) return;
+      ['D5', 'A5', 'D6', 'F#6'].forEach((n, i) => xylo(v.out, v.t + i * 0.055, midiOf(n), 1));
+      noise(v.out, v.t + 0.2, 0.12, 0.25, { f: 1200, f2: 4500, q: 1.2, a: 0.03 });
+    },
     vanish(ev) {                                         // leises Wegblenden
       const v = voice('vanish', ev.x, 0.8);
       if (!v) return;
@@ -658,7 +718,8 @@ export function createAudio() {
         jingle(ev.type, wait ? 1.9 : 0);
         break;
       }
-      case 'lifegain': jingle('lifegain', cleared ? 1.9 : 0); break;
+      case 'lifegain':
+      case 'unlock': jingle('lifegain', cleared ? 1.9 : 0); break;
       default: if (Object.hasOwn(SFX, ev.type)) SFX[ev.type](ev);
     }
   }
@@ -690,10 +751,20 @@ export function createAudio() {
   return {
     /** Erzeugt den AudioContext (in einer Nutzergeste aufrufen). */
     unlock() {
-      if (!ctx && !build()) return false;
-      if (ctx.state === 'suspended') ctx.resume()?.catch(() => {});
-      return true;
+      if (!ctx) {
+        // iPhone: Ton auch bei stummgeschaltetem Klingelschalter, dafür gibt es die Tonknöpfe im Spiel
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { /* egal */ }
+        if (!build()) return false;
+      }
+      if (!running()) ctx.resume()?.catch(() => {});
+      return running();
     },
+    /** Handy: im Hintergrund still sein, danach weiterspielen. */
+    sleep(on) {
+      if (!ctx || typeof ctx.suspend !== 'function') return;
+      (on ? ctx.suspend() : ctx.resume())?.catch(() => {});
+    },
+    get running() { return running(); },
     setMusic(on) {
       musicOn = !!on;
       if (ctx) musicBus.gain.setTargetAtTime(musicOn ? 1 : 0, ctx.currentTime, 0.05);

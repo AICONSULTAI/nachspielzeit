@@ -5,7 +5,7 @@ import { normalizeCode } from './remote.js';
 import { DEVICES } from './input.js';
 import { W, H } from './sim.js';
 import { MISSIONS, heightsOf } from './levels.js';
-import { ENEMY_TYPES } from './types.js';
+import { ENEMY_TYPES, ROCKET_KINDS } from './types.js';
 
 export const SNAP_MS = 33;          // etwa 30 Stände pro Sekunde, jedes zweite Bild
 export const SNAP_PAUSED_MS = 200;
@@ -45,6 +45,7 @@ export function parseJoinHash(hash) {
 const packPlayer = (p) => p && [
   posX(p.x), posY(p.y), ang(p.dir), ang(p.aim), vel(p.vx), vel(p.vy), p.alive ? 1 : 0,
   int(p.minesLeft, 0, 9), int(p.kills, 0, 9999), int(p.deaths, 0, 9999),
+  ...(p.rounds > 0 ? [ROCKET_KINDS.indexOf(p.load), int(p.rounds, 0, 9)] : []),
 ];
 function packEnemy(e) {
   const type = Math.max(0, ENEMY_TYPES.indexOf(e.type));
@@ -62,6 +63,7 @@ export function encodeSnapshot(game, { seq = 0, gen = 0, at = 0, paused = false,
     e: game.enemies.map(packEnemy),
     b: game.shells.slice(0, MAX.shells).map((b) => [b.id, posX(b.x), posY(b.y), vel(b.vx), vel(b.vy), b.owner.kind === 'p' ? 0 : 1, b.owner.id, b.rocket ? 1 : 0, int(b.bounces, 0, 9), b.hops ? 1 : 0]),
     mn: game.mines.slice(0, MAX.mines).map((o) => [o.id, posX(o.x), posY(o.y), o.owner.kind === 'p' ? 0 : 1, o.owner.id, r2(num(o.fuse, 0, 10))]),
+    ...(game.box ? { x: [game.box.id, posX(game.box.x), posY(game.box.y), ROCKET_KINDS.indexOf(game.box.kind), r2(num(game.box.age, 0, 99))] } : {}),
     ...(acks?.some(Boolean) ? { a: acks.map((a) => a && [int(a[0], 0, ID), int(a[1], 0, 9999)]) } : {}),
   };
 }
@@ -74,7 +76,12 @@ function unpackPlayer(a, i) {
     id: i, bot: false, x: num(a[0], 0, W), y: num(a[1], 0, H), dir: num(a[2], -4, 4), aim: num(a[3], -4, 4),
     vx: num(a[4], -20, 20), vy: num(a[5], -20, 20), alive: a[6] === 1,
     minesLeft: int(a[7], 0, 9), kills: int(a[8], 0, 9999), deaths: int(a[9], 0, 9999),
+    load: ROCKET_KINDS[a[10]] || null, rounds: ROCKET_KINDS[a[10]] ? int(a[11], 0, 9) : 0,
   };
+}
+function unpackBox(a) {
+  if (!Array.isArray(a) || !isNum(a[0]) || !ROCKET_KINDS[a[3]]) return null;
+  return { id: int(a[0], 0, ID), x: num(a[1], 0, W), y: num(a[2], 0, H), kind: ROCKET_KINDS[a[3]], age: num(a[4], 0, 99) };
 }
 function unpackEnemy(a) {
   if (!Array.isArray(a)) return null;
@@ -104,6 +111,7 @@ export function decodeSnapshot(msg) {
     mines: list(msg.mn, MAX.mines, (a) => ({
       id: int(a[0], 0, ID), x: num(a[1], 0, W), y: num(a[2], 0, H), owner: ownerOf(a[3], a[4]), fuse: num(a[5], 0, 10),
     })),
+    box: unpackBox(msg.x),
     acks: [0, 1, 2, 3].map((i) => { const a = arr(msg.a, 4)[i]; return Array.isArray(a) && isNum(a[0]) ? { n: int(a[0], 0, ID), age: num(a[1], 0, 9999) } : null; }),
   };
 }
@@ -112,7 +120,7 @@ export function decodeSnapshot(msg) {
 export function encodeMission(game, meta = {}) {
   return {
     t: 'mission', tv: game.tilesVersion, tiles: Array.from(game.tiles).join(''),
-    lives: packLives(game.settings.lives), ff: !!game.settings.friendlyFire, re: !!game.retry, s: encodeSnapshot(game, meta),
+    lives: packLives(game.settings.lives), ff: !!game.settings.friendlyFire, re: !!game.retry, ar: int(game.arsenal, 0, ROCKET_KINDS.length), s: encodeSnapshot(game, meta),
   };
 }
 export function decodeMission(msg) {
@@ -120,7 +128,7 @@ export function decodeMission(msg) {
   if (msg.tiles.length !== W * H || !/^[0-3]+$/.test(msg.tiles) || !isNum(msg.tv)) return null;
   const snap = decodeSnapshot(msg.s);
   if (!snap) return null;
-  return { snap, tilesVersion: msg.tv, tiles: Uint8Array.from(msg.tiles, Number), lives: unpackLives(msg.lives), ff: msg.ff === true, retry: msg.re === true };
+  return { snap, tilesVersion: msg.tv, tiles: Uint8Array.from(msg.tiles, Number), lives: unpackLives(msg.lives), ff: msg.ff === true, retry: msg.re === true, arsenal: int(msg.ar, 0, ROCKET_KINDS.length) };
 }
 
 /** Leeres Spielobjekt in der Form, die renderer, HUD und Ton erwarten. */
@@ -129,7 +137,7 @@ export function createReplica(mission, missions) {
     gen: mission.snap.g, time: 0, missionIndex: mission.snap.m, retry: mission.retry, phase: 'briefing', phaseT: 0, lives: mission.lives, tally: {},
     settings: { lives: mission.lives, friendlyFire: mission.ff },
     tiles: Uint8Array.from(mission.tiles), high: heightsOf(missions?.[mission.snap.m]), tilesVersion: mission.tilesVersion,
-    players: [null, null, null, null], enemies: [], shells: [], mines: [], missions,
+    players: [null, null, null, null], enemies: [], shells: [], mines: [], box: null, arsenal: mission.arsenal || 0, missions,
   };
   applySnapshot(game, mission.snap);
   return game;
@@ -181,6 +189,7 @@ export function applySnapshot(game, a, b = null, t = a.at) {
   game.enemies = blendList(a.enemies, b?.enemies, k, ext);
   game.shells = blendList(a.shells, b?.shells, k, ext);
   game.mines = a.mines.map((o) => ({ ...o }));
+  game.box = a.box && { ...a.box, age: a.box.age + ext };
   return game;
 }
 
@@ -254,11 +263,12 @@ const EVENTS = {
   bounce: { x: 'x', y: 'y', n: 'id' }, shellpop: { x: 'x', y: 'y' },
   minedrop: { x: 'x', y: 'y', owner: 'owner' }, explode: { x: 'x', y: 'y', r: 'radius' }, corkbreak: { c: 'col', r: 'row' },
   kill: { kind: 'kind', id: 'id', enemyType: 'etype', x: 'x', y: 'y', by: 'owner' }, vanish: { id: 'id', x: 'x', y: 'y' },
+  boxdrop: { x: 'x', y: 'y', rocket: 'rkind' }, boxtake: { x: 'x', y: 'y', id: 'id', rocket: 'rkind' }, unlock: { rocket: 'rkind' },
 };
 const FIELD = {
   x: posX, y: posY, ang, radius: (v) => r2(num(v, 0, 10)), id: (v) => int(v, 0, ID), index: (v) => int(v, 0, LAST_MISSION),
   col: (v) => int(v, 0, W - 1), row: (v) => int(v, 0, H - 1), bool: (v) => v === true,
-  kind: (v) => (v === 'p' ? 'p' : 'e'), etype: (v) => (ENEMY_TYPES.includes(v) ? v : null),
+  kind: (v) => (v === 'p' ? 'p' : 'e'), etype: (v) => (ENEMY_TYPES.includes(v) ? v : null), rkind: (v) => (ROCKET_KINDS.includes(v) ? v : ROCKET_KINDS[0]),
   owner: (v) => ({ kind: v?.kind === 'p' ? 'p' : 'e', id: int(v?.id, 0, ID) }),
 };
 function cleanEvent(e, lives) {
@@ -269,7 +279,7 @@ function cleanEvent(e, lives) {
 }
 const cleanCleared = (c) => (!isObj(c) ? null : {
   kills: arr(c.kills, 4).filter(Array.isArray).map(([i, n]) => [int(i, 0, 3), int(n, 0, 9999)]),
-  bonus: c.bonus === true,
+  bonus: c.bonus === true, news: arr(c.news, 4).filter((k) => ROCKET_KINDS.includes(k)),
 });
 
 export function encodeEvents(events, { gen = 0, at = 0, cleared = null } = {}) {

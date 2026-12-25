@@ -1,6 +1,6 @@
 // Kettenreaktion: reine Spiellogik (kein DOM, deterministisch über den Seed). Regeln: notizen/SPEC.md
 import { MISSIONS, heightsOf } from './levels.js';
-import { ENEMY, TYPE_OF, SHELL_SPEED, ROCKET_SPEED, PLAYER_SPEED } from './types.js';
+import { ENEMY, TYPE_OF, SHELL_SPEED, ROCKET_SPEED, PLAYER_SPEED, ROCKETS, ROCKET_KINDS } from './types.js';
 import { enemyThink, autoTarget } from './ai.js';
 
 export const W = 22, H = 17, PLAYER_R = 0.42, SHELL_R = 0.12, MINE_R = 2.1;
@@ -9,6 +9,7 @@ export const MAX_SHELLS = 5, MAX_MINES = 2, MINE_FUSE = 10, PLAYER_BOUNCES = 1;
 
 const PLAYER_TURN = 8, AUTO_TURN = 9, FIRE_TAP = 0.09, FIRE_HOLD = 0.26, STUN = 0.08;
 const MINE_ARM = 0.8, MINE_NEAR = 1.2;
+const BOX_FROM = 4, BOX_TO = 9, BOX_REACH = 0.8;  // Kiste: kommt nach so vielen Sekunden, so nah muss man heran
 const SUB = 3; // Unterschritte für Geschosse
 const TAU = Math.PI * 2;
 
@@ -119,17 +120,17 @@ export function blockedForVehicle(tiles, x, y, r) {
 function emit(game, ev) { game.events.push(ev); }
 export function drainEvents(game) { const e = game.events; game.events = []; return e; }
 
-/** last: Nummer des letzten Einsatzes, danach kommt das Finale. */
-export function createGame({ seats, lives = 3, friendlyFire = true, startMission: first = 0, last, seed = 1, missions = MISSIONS }) {
+/** last: Nummer des letzten Einsatzes, danach kommt das Finale. arsenal: so viele Raketenarten sind freigeschaltet. */
+export function createGame({ seats, lives = 3, friendlyFire = true, startMission: first = 0, last, seed = 1, arsenal = 0, missions = MISSIONS }) {
   const game = {
     time: 0, missionIndex: first, last: last ?? missions.length - 1, retry: false, phase: 'briefing', phaseT: 0,
     settings: { lives, friendlyFire: !!friendlyFire }, lives, tally: {},
     tiles: new Uint8Array(W * H), high: new Uint8Array(W * H), tilesVersion: 0,
     players: [0, 1, 2, 3].map((i) => (seats[i] ? {
       id: i, bot: !!seats[i].bot, x: 0, y: 0, dir: 0, aim: 0, vx: 0, vy: 0, rev: false, speed: 0, stun: 0, alive: true,
-      minesLeft: MAX_MINES, kills: 0, deaths: 0, cooldown: 0, fireHeld: false, mineHeld: false,
+      minesLeft: MAX_MINES, kills: 0, deaths: 0, cooldown: 0, fireHeld: false, mineHeld: false, load: null, rounds: 0,
     } : null)),
-    enemies: [], shells: [], mines: [], events: [],
+    enemies: [], shells: [], mines: [], events: [], arsenal, box: null, boxT: Infinity,
     missions, rngState: seed | 0, nextId: 1, api: null, lost: null, save: null,
   };
   game.api = {
@@ -149,6 +150,7 @@ export function startMission(game, index, lost = null) {
   game.missionIndex = index; game.retry = !!lost; game.phase = 'briefing'; game.phaseT = 0; game.lost = lost || new Set();
   if (!lost) game.save = { lives: game.lives, tally: { ...game.tally }, players: game.players.map((p) => p && [p.kills, p.deaths]) };
   game.enemies.length = 0; game.shells.length = 0; game.mines.length = 0;
+  game.box = null; game.boxT = game.arsenal > 0 ? BOX_FROM + rand(game) * (BOX_TO - BOX_FROM) : Infinity;
   game.tiles.fill(0); game.tilesVersion++; game.high = heightsOf(m);
   const starts = [[1.5, 3.5], [1.5, 13.5], [1.5, 6.5], [1.5, 10.5]];
   let spot = 0;
@@ -169,7 +171,7 @@ export function startMission(game, index, lost = null) {
     [p.x, p.y] = starts[p.id];
     p.vx = p.vy = p.speed = p.stun = p.cooldown = 0;
     p.dir = p.aim = p.x < W / 2 ? 0 : Math.PI;
-    p.alive = true; p.rev = false; p.minesLeft = MAX_MINES; p.fireHeld = p.mineHeld = true;
+    p.alive = true; p.rev = false; p.minesLeft = MAX_MINES; p.fireHeld = p.mineHeld = true; p.load = null; p.rounds = 0;
   }
   emit(game, { type: 'missionstart', index, retry: game.retry });
 }
@@ -256,6 +258,11 @@ function enemyFire(game, e) {
   const t = ENEMY[e.type];
   if (countShells(game, 'e', e.id) >= t.shells) return null;
   return shoot(game, 'e', e, e.aim, t.rocket, t.bounces);
+}
+/** Was der nächste Schuss dieses Spielers ist: eine geladene Rakete oder ein gewöhnliches Geschoss. */
+export function ammo(p, rounds = p.rounds) {
+  const r = rounds > 0 && ROCKETS[p.load];
+  return r ? { rocket: true, bounces: r.bounces, speed: ROCKET_SPEED } : { rocket: false, bounces: PLAYER_BOUNCES, speed: SHELL_SPEED };
 }
 function countShells(game, kind, id) {
   let n = 0;
@@ -376,6 +383,44 @@ function updateMines(game, dt) {
   compact(game.mines);
 }
 
+// --- Raketenkiste: höchstens eine je Einsatz, irgendwo, wo die Spieler hinkommen ---
+
+function boxSpot(game) {
+  const { tiles } = game, seen = new Uint8Array(W * H), todo = [], spots = [];
+  const add = (c, r) => { const i = r * W + c; if (c >= 0 && r >= 0 && c < W && r < H && !seen[i] && !tiles[i]) { seen[i] = 1; todo.push(i); } };
+  for (const p of game.players) if (p?.alive) add(p.x | 0, p.y | 0);
+  while (todo.length) {
+    const i = todo.pop(), c = i % W, r = (i / W) | 0, x = c + 0.5, y = r + 0.5;
+    add(c - 1, r); add(c + 1, r); add(c, r - 1); add(c, r + 1);
+    const near = (o, d) => o && o.alive !== false && Math.hypot(o.x - x, o.y - y) < d;
+    if (c < 4 || c > 17 || r < 1 || r > 15 || tiles[i + W]) continue; // in die Mitte, und nicht verdeckt hinter einem Klotz
+    if (game.players.some((o) => near(o, 4)) || game.enemies.some((o) => near(o, 2.5)) || game.mines.some((o) => near(o, MINE_R))) continue;
+    spots.push([x, y]);
+  }
+  return spots.length ? spots[(rand(game) * spots.length) | 0] : null;
+}
+function updateBox(game, dt) {
+  const { box } = game;
+  if (!box) {
+    if ((game.boxT -= dt) > 0) return;
+    const at = boxSpot(game);
+    game.boxT = at ? Infinity : 1;
+    if (!at) return;
+    const kind = ROCKET_KINDS[(rand(game) * Math.min(game.arsenal, ROCKET_KINDS.length)) | 0];
+    game.box = { id: game.nextId++, x: at[0], y: at[1], kind, age: 0 };
+    emit(game, { type: 'boxdrop', x: at[0], y: at[1], rocket: kind });
+    return;
+  }
+  box.age += dt;
+  for (const p of game.players) {
+    if (!p?.alive || Math.hypot(p.x - box.x, p.y - box.y) > BOX_REACH) continue;
+    p.load = box.kind; p.rounds = ROCKETS[box.kind].shots;
+    game.box = null;
+    emit(game, { type: 'boxtake', x: box.x, y: box.y, id: p.id, rocket: box.kind });
+    return;
+  }
+}
+
 // --- Spieler und Feinde ---
 
 function updateAim(game, p, inp, dt) {
@@ -385,7 +430,7 @@ function updateAim(game, p, inp, dt) {
   const t = autoTarget(game, p);
   let want = p.rev ? p.dir + Math.PI : p.dir;
   if (t) {
-    const lead = Math.hypot(t.x - p.x, t.y - p.y) / SHELL_SPEED * 0.6;
+    const lead = Math.hypot(t.x - p.x, t.y - p.y) / ammo(p).speed * 0.6;
     want = Math.atan2(t.y + t.vy * lead - p.y, t.x + t.vx * lead - p.x);
   } else if (Math.hypot(inp.mx || 0, inp.my || 0) < 0.05) return;
   p.aim = turnTo(p.aim, want, AUTO_TURN * dt);
@@ -412,7 +457,10 @@ export function muzzlePoint(game, p) {
 
 function updatePlayer(game, p, inp, dt) {
   if (!p.alive) return;
-  if (steerPlayer(game, p, inp, dt, game.phase, countShells(game, 'p', p.id))) shoot(game, 'p', p, p.aim, false, PLAYER_BOUNCES);
+  if (steerPlayer(game, p, inp, dt, game.phase, countShells(game, 'p', p.id))) {
+    const a = ammo(p);
+    if (shoot(game, 'p', p, p.aim, a.rocket, a.bounces) && a.rocket && --p.rounds === 0) p.load = null;
+  }
   if (game.phase !== 'play') return;
   const mine = !!inp?.mine;
   if (mine && !p.mineHeld && dropMine(game, 'p', p.id, p.x, p.y)) p.stun = STUN * 2;
@@ -450,7 +498,7 @@ function separate(game) { // Panzer schieben sich gegenseitig
 
 function clearField(game) {
   for (const b of game.shells) popShell(game, b);
-  game.shells.length = 0; game.mines.length = 0;
+  game.shells.length = 0; game.mines.length = 0; game.box = null; game.boxT = Infinity;
 }
 function cleared(game) {
   game.phase = 'cleared'; game.phaseT = 0;
@@ -460,6 +508,11 @@ function cleared(game) {
     game.lives++;
     emit(game, { type: 'lifegain', left: game.lives });
   }
+  ROCKET_KINDS.forEach((kind, i) => {
+    if (game.arsenal > i || game.missionIndex + 1 < ROCKETS[kind].after) return;
+    game.arsenal = i + 1;
+    emit(game, { type: 'unlock', rocket: kind });
+  });
 }
 function failed(game) {
   game.phaseT = 0;
@@ -507,6 +560,7 @@ export function step(game, inputs, dt) {
   separate(game);
   updateShells(game, dt);
   updateMines(game, dt);
+  updateBox(game, dt);
 
   let foes = 0, mates = 0;
   for (const e of game.enemies) if (e.alive) foes++;

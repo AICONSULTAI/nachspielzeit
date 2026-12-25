@@ -147,7 +147,8 @@ export function viewLabels(kind, i) {
  */
 export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer = () => null, touchContainer = null, touchEnabled, toStage = (x, y) => ({ x, y }) } = {}) {
   const down = new Set();                          // gehaltene KeyboardEvent.code
-  const mouse = { left: false, right: false, known: false, x: 0, y: 0, hit: false };
+  const hits = new Set();                          // seit dem letzten Lesen gedrückt, auch wenn schon wieder losgelassen
+  const mouse = { left: false, right: false, known: false, x: 0, y: 0, hit: false, hitRight: false };
   const joinCbs = [];
   const pauseCbs = [];
   const prevFire = {};                             // Flanken-Erkennung pro Gerät
@@ -168,7 +169,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     left: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, at: 0, far: 0 },
     right: { id: null, ax: 0, ay: 0, x: 0, y: 0, el: null, knob: null, lastAim: null },
   };
-  const touch = { mode: 'tap', mineId: null, mineEl: null, root: null, aimId: null, point: null, shot: false, seat: null, driven: false };
+  const touch = { mode: 'tap', mineId: null, mineEl: null, root: null, mined: false, aimId: null, point: null, shot: false, seat: null, driven: false };
 
   function emitJoin(deviceId) {
     if (!lobby) return;
@@ -177,14 +178,15 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
 
   function releaseAll() {
     down.clear();
+    hits.clear();
     mouse.left = false;
-    mouse.right = false;
+    mouse.right = mouse.hitRight = false;
     sticks.left.id = null;
     sticks.right.id = null;
     sticks.right.lastAim = null;
     mouse.hit = false;
     touch.mineId = touch.aimId = null;
-    touch.shot = false;
+    touch.shot = touch.mined = false;
     drawTouch();
   }
 
@@ -193,6 +195,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     if (disposed) return;
     if (active && GAME_KEYS.has(e.code)) e.preventDefault();
     down.add(e.code);
+    if (active && !e.repeat) hits.add(e.code);
     if (/^(Arrow|Enter|NumpadEnter|ShiftRight)/.test(e.code)) lastUsed = 'arrows';
     else if (GAME_KEYS.has(e.code) && (e.code === 'Space' || /^Key[WASD]$/.test(e.code))) lastUsed = 'mouse';
     if (lobby && !e.repeat) {
@@ -210,6 +213,12 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     const list = Array.isArray(code) ? code : [code];
     return list.some((c) => down.has(c));
   }
+  /** Wie keyHeld, zählt aber auch einen Druck, der kürzer war als ein Bild. */
+  function pressed(dev, action) {
+    let hit = keyHeld(dev, action);
+    for (const c of [KEYMAP[dev][action]].flat()) hit = hits.delete(c) || hit;
+    return hit;
+  }
 
   // ----- Maus -----
   function onPointerDown(e) {
@@ -217,7 +226,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     if (e.pointerType === 'mouse') {
       lastUsed = 'mouse';
       if (e.button === 0) mouse.left = mouse.hit = true;
-      if (e.button === 2) mouse.right = true;
+      if (e.button === 2) mouse.right = mouse.hitRight = true;
       if (e.button === 0 && lobby && isJoinSurface(e.target)) emitJoin('mouse');
     }
   }
@@ -321,7 +330,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     if (disposed || e.pointerType !== 'touch' || !touchVisible()) return;
     lastUsed = 'touch';
     if (touch.mineEl && (e.target === touch.mineEl || touch.mineEl.contains(e.target))) {
-      if (touch.mineId === null) touch.mineId = e.pointerId;
+      if (touch.mineId === null) { touch.mineId = e.pointerId; touch.mined = active; }
       drawTouch();
       e.preventDefault();
       return;
@@ -400,7 +409,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
       const v = radialDeadzone((L.x - L.ax) / STICK_RADIUS, (L.y - L.ay) / STICK_RADIUS);
       mx = v.x; my = v.y;
     }
-    const mine = touch.mineId !== null;
+    const mine = touch.mineId !== null || touch.mined;
     if (touch.mode === 'tap') {
       const p = touch.point && playerId !== null ? getPlayer(playerId) : null;
       const tap = touch.shot;
@@ -490,8 +499,8 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
           up: keyHeld('mouse', 'up'), down: keyHeld('mouse', 'down'),
         };
         const v = vectorFromKeys(kb);
-        const hit = mouse.hit;                       // auch ein Klick, der kürzer war als ein Bild
-        mouse.hit = false;
+        const { hit, hitRight } = mouse;             // auch ein Klick, der kürzer war als ein Bild
+        mouse.hit = mouse.hitRight = false;
         let aim = null;
         if (mouse.known) {
           const p = getPlayer(playerId);
@@ -503,7 +512,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
         }
         return {
           mx: v.mx, my: v.my, aim, autoAim: aim === null,
-          fire: mouse.left || hit, ...(hit && !mouse.left ? { tap: true } : {}), mine: mouse.right || keyHeld('mouse', 'mine'),
+          fire: mouse.left || hit, ...(hit && !mouse.left ? { tap: true } : {}), mine: pressed('mouse', 'mine') || mouse.right || hitRight,
         };
       }
       case 'arrows':
@@ -512,12 +521,12 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
           left: keyHeld(deviceId, 'left'), right: keyHeld(deviceId, 'right'),
           up: keyHeld(deviceId, 'up'), down: keyHeld(deviceId, 'down'),
         });
-        return { mx: v.mx, my: v.my, aim: null, autoAim: true, fire: keyHeld(deviceId, 'fire'), mine: keyHeld(deviceId, 'mine') };
+        return { mx: v.mx, my: v.my, aim: null, autoAim: true, fire: pressed(deviceId, 'fire'), mine: pressed(deviceId, 'mine') };
       }
       case 'touch': {
         if (!touchVisible()) return neutral();
         const t = touchInput(playerId);
-        touch.shot = false;                          // ein Schuss je Tipp
+        touch.shot = touch.mined = false;            // ein Schuss oder eine Mine je Tipp
         return t;
       }
       case 'bot':

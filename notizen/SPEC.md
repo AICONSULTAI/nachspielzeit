@@ -20,6 +20,11 @@ Panzer-Radius 0,42. Geschoss-Radius 0,12.
   trifft einen selbst. `friendlyFire` (Vorgabe an) regelt nur Treffer zwischen Mitspielern.
 - Spieler: höchstens 5 Geschosse in der Luft, 1 Abpraller, 2 Minen. Panzer drehen erst die Wanne, dann fahren sie; vor
   und zurück ist gleich gut.
+- Tempo in Feldern je Sekunde (`types.js`): Spieler 2,35, Grau, Rosa und Weiß 1,45, Türkis 1,2, Gelb 2,3, Violett 2,6,
+  Schwarz 3. Geschoss 4,6, Rakete 9,2.
+- Raketenkiste (`ROCKETS` in `types.js`): `rakete` ist frei nach Einsatz 5, `prall` nach 12. Höchstens eine Kiste je Durchgang,
+  4 bis 9 s nach dem Start, nur wo Spieler ohne Sprengen hinkommen und kein Klotz sie verdeckt. Drüberfahren lädt 3 bzw. 2
+  Raketen, sie zählen als Geschosse in der Luft. Getroffen oder neuer Einsatz: weg. Die KI holt sie nicht gezielt.
 - Geschosse löschen sich gegenseitig, zünden Minen und fliegen über Löcher. Panzer kommen nicht über Löcher.
 - Mine: 10 s Zünder, blinkt in den letzten 3 s rot. Kommt ein Gegner des Legers nahe, geht sie sofort hoch.
   Wirkradius `MINE_R`, trifft alle, auch den Leger. Sprengt Kork.
@@ -55,13 +60,14 @@ game = {
   settings: { lives, friendlyFire },
   lives,                                     // Team, Zahl oder Infinity, der laufende Versuch zählt mit
   tiles /* Uint8Array(W*H): 0 Boden, 1 Holzblock, 2 Kork (sprengbar), 3 Loch, 4 hoher Holzblock */, tilesVersion,
-  players: [4 × null | { id, bot, x, y, dir, aim, vx, vy, alive, minesLeft, kills, deaths }],
+  players: [4 × null | { id, bot, x, y, dir, aim, vx, vy, alive, minesLeft, kills, deaths, load, rounds }],
   enemies: [{ id, type, x, y, dir, aim, vx, vy, alive }],
   shells: [{ id, x, y, vx, vy, rocket /* bool */, owner: { kind: 'p'|'e', id } }],
   mines: [{ id, x, y, fuse, owner }],        // rot blinken, wenn fuse < 3
+  box: null | { id, x, y, kind: 'rakete'|'prall', age }, arsenal, // Kiste; so viele Raketenarten sind frei (0 bis 2)
   tally: { braun: 3, … },                    // vom Team zerstört, je Typ
 }
-createGame({ seats, lives, friendlyFire, startMission, seed })   step(game, inputs, dt)   drainEvents(game)
+createGame({ seats, lives, friendlyFire, startMission, seed, arsenal })   step(game, inputs, dt)   drainEvents(game)
 ```
 
 `dir` = Wanne, `aim` = Turm. `phaseT` = Sekunden seit Phasenbeginn. Dauern (aus `sim.js`): `BRIEFING = 4` (davon
@@ -70,7 +76,8 @@ createGame({ seats, lives, friendlyFire, startMission, seed })   step(game, inpu
 
 Ereignisse: `missionstart{index,retry}`, `play`, `missionclear{index}`, `missionfail{index,left}`, `lifegain{left}`, `over`,
 `finale`, `fire{x,y,angle,owner,rocket}`, `bounce{x,y,n}`, `shellpop{x,y}`, `minedrop{x,y,owner}`, `explode{x,y,r}`,
-`corkbreak{c,r}`, `kill{kind:'p'|'e',id,enemyType,x,y,by}`, `vanish{id,x,y}` (weißer Panzer wird unsichtbar, kurz nach `play`).
+`corkbreak{c,r}`, `kill{kind:'p'|'e',id,enemyType,x,y,by}`, `vanish{id,x,y}` (weißer Panzer wird unsichtbar, kurz nach `play`),
+`boxdrop{x,y,rocket}`, `boxtake{x,y,id,rocket}`, `unlock{rocket}` (mit `missionclear`).
 
 `levels.js`: `MISSIONS[i] = { map: [17 Zeilen à 22 Zeichen], high: [Klotzhöhen in halben Klötzen] }`. `heightsOf(mission)`,
 `enemyTypes(i)` → Liste der Typen.
@@ -89,9 +96,9 @@ setReducedMotion(b), setQuality('auto'|'high'|'low'), dispose }`. Bild siehe `ST
 
 ## ui.js
 
-`createUI(on)` → `{ show(id, bool), lobby(m), hud(game, renderer), briefing({ index, retry, lives, enemies }),
-briefingFrame(t, reduced), cleared(null|{ label, kills:[[seat,n]], bonus }), failed(null|{ left }), end(null|{…}), pause, remote, join,
-fatal }`. Exportiert `NAMES`, `COLORS`, `ENEMIES` (type → { name, color }), `missionName(i)`.
+`createUI(on)` → `{ show(id, bool), lobby(m), hud(game, here(i)), briefing({ index, lives, enemies, foe, box, keys }),
+briefingFrame(t, reduced), cleared(null|{ label, kills:[[seat,n]], bonus, news }), failed(null|{ left }), end(null|{…}), pause, remote, join,
+fatal }`. Exportiert `NAMES`, `COLORS`, `ENEMIES` (type → { name, color, news }), `missionName(i)`.
 
 `end({ client, kind:'over'|'finale', label, tally, total, rows:[{ i, kills, deaths }] })`: zählt die zerstörten Panzer je Farbe
 nacheinander hoch, darunter die Summe und eine Medaille: Bronze ab 11, Silber ab 32, Gold ab 84, Platin ab 125.
@@ -100,8 +107,13 @@ joinOpen join joinLeave`.
 
 ## audio.js
 
-`createAudio()` → `{ unlock, setMusic, setSfx, lobby(), handleEvents(events), setEnemies([types der lebenden]), setEngines(n), jingle, stop }`.
-Eigene Marschmusik, die sich mit den lebenden Feindtypen Schicht für Schicht aufbaut.
+`createAudio()` → `{ unlock, setMusic, setSfx, lobby(), handleEvents(events), setEnemies([types der lebenden]), setEngines(n), jingle, stop, sleep(b), running }`.
+Eigener Marsch in d-Moll, 32 Takte (`SONG`, `THEME`): Thema, Antwort, heller Mittelteil in F-Dur, Thema. Thema, Trommel und Bass
+laufen ab Einsatz 1 immer, jeder lebende Feindtyp bringt seine Stimme dazu. Bleibt von mehreren Feinden einer übrig, spielt nur
+noch eine Klarinette über Herzschlag und Ticken. Das Thema liegt zwischen 260 und 1000 Hz, damit Handylautsprecher es wiedergeben.
+
+`unlock()` bei jeder Berührung, bis `running` wahr ist: Am Handy gilt erst das Loslassen als Geste, und nach Anruf oder
+App-Wechsel hält das System den Ton an.
 
 ## net.js, remote.js
 

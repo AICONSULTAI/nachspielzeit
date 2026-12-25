@@ -105,7 +105,7 @@ export function createEffects(scene) {
   const trailOf = new Map();                       // id -> letzter Rauchpunkt
   const SHELL_Y = 0.54;
 
-  function syncShells(list, dt) {
+  function syncShells(list, dt, loaded = []) {
     shells.count = rockets.count = shade.count = 0;
     const seen = new Set();
     for (const b of list) {
@@ -134,6 +134,8 @@ export function createEffects(scene) {
         fx.emit({ x: X - dx * 0.34, y: SHELL_Y, z: Z - dz * 0.34, color: orange, life: Math.max(0.02, dt * 1.5), s0: 1.3 * f, type: 2, alpha: 0.7 });
       }
     }
+    // geladene Rakete schaut vorn aus dem Rohr
+    for (const p of loaded) if (p?.alive && p.rounds > 0) put(rockets, toX(p.x) + Math.cos(p.aim) * 0.86, SHELL_Y, toZ(p.y) + Math.sin(p.aim) * 0.86, -p.aim, 1.35);
     for (const id of trailOf.keys()) if (!seen.has(id)) trailOf.delete(id);
     done(shells); done(rockets); done(shade);
     for (const [g, m] of ghosts) g.count = m.count;
@@ -168,6 +170,38 @@ export function createEffects(scene) {
     for (const id of glows.keys()) if (!seen.has(id)) glows.delete(id);
     done(rims); done(caps);
   }
+
+  // ---------- Raketenkiste ----------
+  const BOX_COLORS = { rakete: '#e0381f', prall: '#2f9a3a' };
+  const boxes = {};
+  for (const [kind, color] of Object.entries(BOX_COLORS)) {
+    const crate = new THREE.Mesh(merge([part(rbox(0.86, 0.4, 0.86, 0.07), color, 0, 0.2), part(rbox(0.9, 0.13, 0.9, 0.05), '#fffaf0', 0, 0.2), part(rbox(0.66, 0.06, 0.66, 0.03, 1), '#4a3826', 0, 0.39)]), vmat);
+    const model = new THREE.Mesh(merge([part(cyl(0.075, 0.075, 0.3), '#fffaf0'), part(dome(0.075, 2), color, 0.15), part(cyl(0.085, 0.085, 0.05), color, 0.05),
+      part(fin, color, -0.13), part(fin, color, -0.13, 0, 0, PI / 2), part(cyl(0.055, 0.065, 0.06), '#3c3835', -0.18)]), vmat);
+    model.scale.setScalar(2.3); model.rotation.z = 0.42; model.position.y = 0.72;
+    crate.castShadow = model.castShadow = crate.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.82, 40).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#fffaf0', transparent: true, depthWrite: false }));
+    ring.position.y = 0.02;
+    const root = new THREE.Group();
+    root.add(crate, model, ring); root.visible = false; scene.add(root);
+    boxes[kind] = { root, crate, model, ring };
+  }
+  let still = false;                               // weniger Bewegung gewünscht
+  let landed = 0;                                  // Nummer der Kiste, die schon aufgesetzt hat
+  function syncBox(box) {
+    for (const [kind, o] of Object.entries(boxes)) {
+      o.root.visible = box?.kind === kind;
+      if (!o.root.visible) continue;
+      const X = toX(box.x), Z = toZ(box.y), fall = Math.max(0, 1 - box.age / 0.4), t = box.age;
+      o.root.position.set(X, 0, Z);
+      o.crate.position.y = fall ** 2 * 5; o.model.position.y = 0.72 + fall ** 2 * 5 + Math.sin(t * 3) * 0.04;
+      o.model.rotation.y = still ? 0.6 : 0.6 + t * 1.1;
+      const beat = still ? 0.3 : (t * 0.8) % 1;
+      o.ring.scale.setScalar(1 + beat * 0.45); o.ring.material.opacity = fall ? 0 : (1 - beat) * 0.9;
+      if (!fall && landed !== box.id) { landed = box.id; if (t < 1) dust(X, Z); }
+    }
+  }
+  const dust = (x, z) => { for (let i = 0; i < 10; i++) { const a = i * 0.63; fx.emit({ x, y: 0.12, z, vx: Math.cos(a) * 2.2, vz: Math.sin(a) * 2.2, drag: 4, color: i % 2 ? smokeC : pale, life: rand(0.35, 0.6), s0: 0.2, s1: 0.5, alpha: 0.8, rise: 0.3 }); } };
 
   // ---------- Splitter ----------
   const chips = inst(rbox(1, 0.6, 0.75, 0.12, 1), new THREE.MeshStandardMaterial({ roughness: 0.75 }), 220);
@@ -286,7 +320,8 @@ export function createEffects(scene) {
   }
 
   return {
-    syncShells, syncMines, syncAim, explode, mark,
+    syncShells, syncMines, syncBox, syncAim, explode, mark,
+    setStill(v) { still = v; },
     update(dt) {
       for (const w of waves) {
         if (!w.m.visible) continue;
@@ -327,11 +362,12 @@ export function createEffects(scene) {
       scatter(x, z, '#514a47', 8, { size: 0.12, speed: 4, up: 4 });
     },
     cheer(x, z, color) { wave(x, z, 1.6, color, 0.8); },
+    take(x, z, kind) { wave(x, z, 1.3, BOX_COLORS[kind], 0.5); scatter(x, z, '#fffaf0', 6, { size: 0.12, speed: 2.4, up: 4 }); scatter(x, z, BOX_COLORS[kind], 6, { size: 0.12, speed: 2.4, up: 4 }); },
     dispose() { blob.dispose(); soot.dispose(); },
     clear(keepMarks) {
       fx.clear(); debris.length = 0; chips.count = 0; trailOf.clear(); glows.clear();
       for (const w of waves) w.m.visible = false;
-      si = 0; scorch.count = 0;
+      si = 0; scorch.count = 0; syncBox(null);
       if (!keepMarks) { marks.count = 0; edges.count = 0; }
       for (const [g] of ghosts) g.count = 0;
       for (const m of [shells, rockets, shade, rims, caps, dots, dotsEdge, aimC, aimE]) m.count = 0;

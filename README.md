@@ -39,9 +39,24 @@ Nach jedem fünften Einsatz gibt es ein Leben dazu.
 | Gelb | 8 | schnell, legt bis zu vier Minen |
 | Rosa | 10 | sucht euch, drei Geschosse |
 | Grün | 12 | steht, Raketen mit zwei Abprallern um die Ecke |
-| Violett | 15 | schnell, fünf Geschosse, Minen |
+| Violett | 15 | der schnellste unter den ersten 20, fünf Geschosse, Minen |
 | Weiß | 20 | wird unsichtbar, verrät sich nur durch Kettenspuren und Schüsse |
 | Schwarz | 50 | am schnellsten, drei Raketen, weicht aus |
+
+Taucht eine Farbe zum ersten Mal auf, sagt die Ansage vor dem Einsatz in einem Satz, was sie kann.
+
+## Minen und besondere Raketen
+
+Jeder kann zwei Minen gleichzeitig liegen haben. Die gelben Scheiben neben der eigenen Farbe (am Handy im Minen-Knopf) zeigen,
+wie viele noch übrig sind.
+
+Zwei Raketen lassen sich freischalten, eine eigene Zutat dieses Spiels. Danach fällt je Einsatz höchstens eine Kiste aufs Feld.
+Wer darüberfährt, hat sie geladen, und die nächsten Schüsse sind Raketen.
+
+| Kiste | frei nach Einsatz | Inhalt |
+|---|---|---|
+| Rot | 5 | 3 Raketen, doppelt so schnell, ohne Abpraller (Waffe von Türkis) |
+| Grün | 12 | 2 Prallraketen, doppelt so schnell, zwei Abpraller (Waffe von Grün) |
 
 ## Steuerung
 
