@@ -127,8 +127,10 @@ describe('Handy-Eingabe prüfen', () => {
     assert.equal(validatePadMessage({ ...ok, autoAim: undefined }), null);
   });
   test('Zustand für das Handy wird neutral begrenzt', () => {
-    assert.deepEqual(normalizeState({ seat: 9, color: 'rot', lives: 99, alive: 'ja' }),
-      { seat: null, color: null, lives: 10, alive: false });
+    assert.deepEqual(normalizeState({ seat: 9, color: 'rot', lives: 150, alive: 'ja' }),
+      { seat: null, color: null, lives: 99, alive: false });
+    assert.equal(normalizeState({ lives: Infinity }).lives, 99);
+    assert.equal(normalizeState({ lives: 12 }).lives, 12);
     assert.deepEqual(normalizeState({ seat: 2, color: '#63d2ff', lives: 3.4, alive: true }),
       { seat: 2, color: '#63d2ff', lives: 3, alive: true });
   });
@@ -450,7 +452,7 @@ describe('Remote mit gefälschter Verbindung', () => {
   test('Zustand geht ans Handy zurück, mit Begrenzung', () => {
     const before = connA.sent.length;
     remote.sendState(0, { seat: 1, color: '#ff4d7d', lives: 42, alive: true });
-    assert.deepEqual(connA.sent.at(-1), { t: 'st', seat: 1, color: '#ff4d7d', lives: 10, alive: true });
+    assert.deepEqual(connA.sent.at(-1), { t: 'st', seat: 1, color: '#ff4d7d', lives: 42, alive: true });
     assert.ok(connA.sent.length > before);
   });
 

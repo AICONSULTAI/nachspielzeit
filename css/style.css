@@ -214,8 +214,15 @@ tbody th { font-weight: 800; color: var(--c, var(--chalk)); white-space: nowrap;
   .briefing-name { font-size: 1.8rem; }
   .briefing-line, .briefing-new li { font-size: 1rem; }
 }
+@media (max-height: 520px) and (min-width: 700px) { .seat-how { display: none; } }
 /* Minenknopf unten mittig, damit er nie auf der Tafel von Platz 4 liegt */
 #touch .nsz-mine { right: auto; left: 50%; translate: -50% 0; bottom: max(14px, env(safe-area-inset-bottom)); }
+
+/* Übersicht im Spiel: Leben stehen als Zahl auf der Tafel und als Panzer im Depot, nicht zweimal */
+.plate-lives { display: none; }
+.hud-mission span { display: none; }
+.hud-mission b { font-size: 1.15rem; }
+.hud-mission { opacity: 0.85; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

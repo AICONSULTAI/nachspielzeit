@@ -5,7 +5,7 @@
 
 export const MISSIONS = [
   // Vorposten, ein U aus Blechwänden mit offener Seite nach oben.
-  { label: 'Einsatz 1', name: 'Vorposten', line: 'Vorposten meldet zwei Wachtürme, freie Sicht bis zur Mitte.', act: 0, map: [
+  { label: 'Einsatz 1', name: 'Vorposten', line: 'Roter Kreis heißt Feind. Alles Rote ist gefährlich.', act: 0, map: [
     '..........................',
     '.1....##................2.',
     '...###............##......',
@@ -23,7 +23,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Hohlweg, ein Gang mit Knick: links rein, unten wieder raus.
-  { label: 'Einsatz 2', name: 'Hohlweg', line: 'Hohlweg voraus, die Böschung ist steil, bleibt auf der Spur.', act: 0, map: [
+  { label: 'Einsatz 2', name: 'Hohlweg', line: 'Der Hohlweg knickt nach Süden ab. Dahinter sitzen Bunker.', act: 0, map: [
     '..........................',
     '.1.#........##..........2.',
     '...#...................#..',
@@ -41,7 +41,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Kreuzfeuer, ein Kreuz aus Blechwänden mit vier Ausgängen.
-  { label: 'Einsatz 3', name: 'Kreuzfeuer', line: 'Kreuzfeuer aus vier Richtungen, nicht stehen bleiben.', act: 0, map: [
+  { label: 'Einsatz 3', name: 'Kreuzfeuer', line: 'Kreuzer feuern in vier Richtungen. Bleibt von der Achse weg.', act: 0, map: [
     '..........................',
     '.1.............##.......2.',
     '............D........#....',
@@ -59,7 +59,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Munitionslager, ein Block mit Tür und Kistenstapel davor.
-  { label: 'Einsatz 4', name: 'Munitionslager', line: 'Munitionslager gesichert, aber die Tür klemmt noch.', act: 0, map: [
+  { label: 'Einsatz 4', name: 'Munitionslager', line: 'Volles Lager, dünne Kisten. Eine Mine macht die Tür auf.', act: 0, map: [
     '..........................',
     '.1......##o.##..........2.',
     '..#.................##....',
@@ -77,7 +77,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Halbmond, ein Bogen aus Blechwänden auf der linken Seite.
-  { label: 'Einsatz 5', name: 'Halbmond', line: 'Halbmond im Westen, Panzerabwehr hinter dem Bogen.', act: 0, map: [
+  { label: 'Einsatz 5', name: 'Halbmond', line: 'Der Wall ist ein Halbmond. Wer drin steht, sitzt fest.', act: 0, map: [
     '..........................',
     '.1..........#.##....#...2.',
     '....#....#..........##....',
@@ -95,7 +95,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Vier Brücken, ein Burggraben um eine Insel mit vier Übergängen.
-  { label: 'Einsatz 6', name: 'Vier Brücken', line: 'Vier Brücken über den Graben, jede hat einen Posten.', act: 1, map: [
+  { label: 'Einsatz 6', name: 'Vier Brücken', line: 'Vier Brücken. Granaten fliegen über Wasser, wir nicht.', act: 1, map: [
     '..........................',
     '.1..............##..##..2.',
     '....##..............X.....',
@@ -113,7 +113,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Rammkurs, diagonale Stahlstriche als Rammsperren.
-  { label: 'Einsatz 7', name: 'Rammkurs', line: 'Rammkurs gegen den Kolonnenführer, Ketten voll Gas.', act: 1, map: [
+  { label: 'Einsatz 7', name: 'Rammkurs', line: 'Die Rammen haben keine Kanone. Sie brauchen auch keine.', act: 1, map: [
     '..........................',
     '.1...#.o##........#.....2.',
     '....#.....O.#......X###...',
@@ -131,7 +131,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Toter Winkel, drei Winkelwände, die die Sicht abschneiden.
-  { label: 'Einsatz 8', name: 'Toter Winkel', line: 'Toter Winkel hinter der Ecke, dort steht ein Schütze.', act: 1, map: [
+  { label: 'Einsatz 8', name: 'Toter Winkel', line: 'Hinter jeder Ecke steht einer. Erst schauen, dann rollen.', act: 1, map: [
     '..........................',
     '.1...#.....##...#.....#.2.',
     '.....#........O.#.....#...',
@@ -149,7 +149,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Querschläger, Reihen von Wänden mit einem Kistenpfosten rechts.
-  { label: 'Einsatz 9', name: 'Querschläger', line: 'Querschläger von den Wänden, zählt die Abpraller mit.', act: 1, map: [
+  { label: 'Einsatz 9', name: 'Querschläger', line: 'Die zielen auf Mauern, nicht auf uns. Das ist schlimmer.', act: 1, map: [
     '..........................',
     '.1..........##..........2.',
     '...##X......B.............',
@@ -167,7 +167,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Probefahrt, ein Wall aus Blech mit Lücken, der Boss drin.
-  { label: 'Einsatz 10', name: 'Probefahrt', line: 'Probefahrt mit Boss, nur drei Begleiter diesmal.', act: 1, map: [
+  { label: 'Einsatz 10', name: 'Probefahrt', line: 'Sie testen ihren Koloss. Stören wir die Probefahrt.', act: 1, map: [
     '..........................',
     '.1.#................##..2.',
     '...#........P.p...##...#..',
@@ -185,7 +185,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Weiße Wand, Wandreihen oben und unten, Sicht frei in der Mitte.
-  { label: 'Einsatz 11', name: 'Weiße Wand', line: 'Weiße Wand im Norden, Kalk und Nebel, kaum Sicht.', act: 2, map: [
+  { label: 'Einsatz 11', name: 'Weiße Wand', line: 'Schnee und Nebel. Achtet auf ihre Lichtbänder.', act: 2, map: [
     '..........................',
     '.1......##########......2.',
     '.......X###########..#....',
@@ -203,7 +203,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Dickes Blech, ein Stahlrahmen mit einer Füllung in der Mitte.
-  { label: 'Einsatz 12', name: 'Dickes Blech', line: 'Dickes Blech vorn, die Flanken sind offen, rückwärts rollen.', act: 2, map: [
+  { label: 'Einsatz 12', name: 'Dickes Blech', line: 'Vorn kommt nichts durch das Blech. Fahrt außen herum.', act: 2, map: [
     '..........................',
     '.1......................2.',
     '..#......d......D...##....',
@@ -220,26 +220,26 @@ export const MISSIONS = [
     '.3......................4.',
     '..........................'
   ] },
-  // Salvenfeld, ein Raster aus Pfosten mit Gassen dazwischen.
-  { label: 'Einsatz 13', name: 'Salvenfeld', line: 'Salvenfeld: die Werfer laden nach jedem Fächer nach.', act: 2, map: [
+  // Salvenfeld, vier Reihen breiter Wälle mit klaren Gassen dazwischen.
+  { label: 'Einsatz 13', name: 'Salvenfeld', line: 'Fünf Rohre, eine Salve. Danach ist kurz Ruhe.', act: 2, map: [
     '..........................',
     '.1..........##W..##.X...2.',
     '....#.....................',
-    '...#..#.w#..#..#..#..##...',
-    '..#........o....O.........',
+    '...#..####..####..####....',
+    '..#..........o..O.........',
     '.X....................#...',
-    '......#..#..#..#..#..#....',
+    '......###...####...###....',
     '..#.....O....W............',
     '...................P......',
-    '..#...#..#..#..#..#..#..#.',
+    '..#...###...####...###..#.',
     '..#.........D....O........',
     '..#..........w.......###..',
-    '...#..#..#..#..#..#..#.#..',
+    '...#..####..####..####.#..',
     '.3.#....p...W.....##....4.',
     '..........................'
   ] },
   // Eisgräben, eine Nabe mit vier Wassergräben als Speichen.
-  { label: 'Einsatz 14', name: 'Eisgräben', line: 'Eisgräben voll Wasser, nur die Speichen tragen Ketten.', act: 2, map: [
+  { label: 'Einsatz 14', name: 'Eisgräben', line: 'Die Gräben sind offen. Hinüber geht es nur außen herum.', act: 2, map: [
     '..........................',
     '.1..........~.......#...2.',
     '....##..W...~.......X.....',
@@ -257,7 +257,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Kessel, ein offenes C aus Stahl, Eingang rechts.
-  { label: 'Einsatz 15', name: 'Kessel', line: 'Im Kessel wird es eng, Wände rundum, Feuer von oben.', act: 2, map: [
+  { label: 'Einsatz 15', name: 'Kessel', line: 'Der Kessel hat eine offene Seite. Die kennen sie auch.', act: 2, map: [
     '..........................',
     '.1...#..b.....##...##...2.',
     '............P.....W.###...',
@@ -274,26 +274,26 @@ export const MISSIONS = [
     '.3......................4.',
     '..........................'
   ] },
-  // Vorratshof, Blöcke im Raster mit schmalen Gassen.
-  { label: 'Einsatz 16', name: 'Vorratshof', line: 'Vorratshof dicht besetzt, Kisten sind Deckung und Weg.', act: 3, map: [
+  // Vorratshof, sechs große Vorratsblöcke mit Gassen dazwischen.
+  { label: 'Einsatz 16', name: 'Vorratshof', line: 'Enge Gassen zwischen den Vorräten. Gut für ihre Rammen.', act: 3, map: [
     '..........................',
     '.1...#....p...........#.2.',
     '.....X..w.......P.....#...',
-    '....##..##..##..##..##.#..',
-    '.#####..##..##..##..##.#..',
+    '....####...####...####.#..',
+    '.#######...####...####.#..',
     '........t...K..........#..',
     '......O...........B.......',
-    '....##..##..##..##..##....',
-    '....##..##..##..##..##....',
+    '.....####....X.....####...',
+    '.....####....X.....####...',
     '.X........K.....D.........',
     '..#...........N...o.......',
-    '...###.T##..##..##..###...',
-    '....##..##..##W.##..##....',
+    '...###.T####...####.###...',
+    '....##..####..W####.##....',
     '.3..........b.......#...4.',
     '..........................'
   ] },
   // Zwei Kolonnen, zwei Wagenburgen quer über die Bahn.
-  { label: 'Einsatz 17', name: 'Zwei Kolonnen', line: 'Zwei Kolonnen rollen parallel, das Ziel liegt in der Lücke.', act: 3, map: [
+  { label: 'Einsatz 17', name: 'Zwei Kolonnen', line: 'Zwei Kolonnen, dazwischen freies Feld. Meidet die Mitte.', act: 3, map: [
     '..........................',
     '.1......................2.',
     '...##X#######.............',
@@ -311,7 +311,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Im Zickzack, drei Wälle mit abwechselnden Lücken.
-  { label: 'Einsatz 18', name: 'Im Zickzack', line: 'Im Zickzack vorwärts, jede Wand hat eine andere Lücke.', act: 3, map: [
+  { label: 'Einsatz 18', name: 'Im Zickzack', line: 'Drei Wälle, und an jeder Lücke wartet jemand.', act: 3, map: [
     '..........................',
     '.1.#....................2.',
     '...#...................#..',
@@ -329,7 +329,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Innerer Ring, zwei versetzte Ringe um die Mitte.
-  { label: 'Einsatz 19', name: 'Innerer Ring', line: 'Innerer Ring offen, der äußere hat Lücken im Versatz.', act: 3, map: [
+  { label: 'Einsatz 19', name: 'Innerer Ring', line: 'Zwei Ringe, versetzte Tore. Den Koloss hört man schon.', act: 3, map: [
     '..........................',
     '.1..........k...........2.',
     '.......#X###..###X#..#....',
@@ -347,7 +347,7 @@ export const MISSIONS = [
     '..........................'
   ] },
   // Koloss, ein Ring aus Kisten um den Boss, Mauern an den Seiten.
-  { label: 'Einsatz 20', name: 'Koloss', line: 'Koloss steht im Zentrum, Deckung ringsum, Feuer frei.', act: 3, map: [
+  { label: 'Einsatz 20', name: 'Koloss', line: 'Da steht er. Die Platten drehen sich, wartet auf die Lücke.', act: 3, map: [
     '..........................',
     '.1....#...O####.........2.',
     '..#.............O...##....',

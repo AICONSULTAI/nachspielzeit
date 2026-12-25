@@ -67,7 +67,7 @@ addEventListener('click', (e) => { if (e.detail > 0) e.target.closest?.('button'
 const BOT_LABELS = { name: 'KI', move: '', aim: '', fire: '', mine: '' };
 const labelsFor = (id) => {
   const l = id === 'bot' ? BOT_LABELS : input.labels(id);
-  return l.mine === 'Topf-Knopf' ? { ...l, mine: 'Minen-Knopf' } : l;
+  return l;
 };
 const taken = (id) => id !== 'bot' && seats.some((s) => s?.device === id);
 const phonePads = () => (remote?.pads || []).map((p, i) => (p?.connected ? i : -1)).filter((i) => i >= 0);
@@ -310,7 +310,7 @@ function syncPhones() {
     const lives = p ? p.lives : prefs.lives;
     const msg = {
       seat: seat < 0 ? null : seat, color: seat < 0 ? '#f4f1e6' : COLORS[seat],
-      lives: Number.isFinite(lives) ? lives : 10, alive: p ? p.alive : true,
+      lives: Number.isFinite(lives) ? lives : 99, alive: p ? p.alive : true,
     };
     const sig = JSON.stringify(msg);
     if (padStates[k] !== sig) { padStates[k] = sig; remote.sendState(k, msg); }
@@ -407,6 +407,7 @@ function frame(t) {
     if (unlocked) {
       const foes = game.enemies.filter((e) => e.alive).length;
       audio.setIntensity(game.phase === 'play' ? Math.min(1, foes / 8 + game.shells.length / 16) : 0.1);
+      audio.setEngines(game.players.filter((p) => p && p.alive && Math.hypot(p.vx, p.vy) > 0.4).length);
     }
     if (game.phase === 'over' || game.phase === 'finale') {
       endT -= dt;
@@ -469,8 +470,6 @@ function boot() {
     getPlayer: (id) => game?.players[id] ?? null,
     touchContainer: touchLayer,
   });
-  const mineButton = touchLayer.querySelector('.nsz-mine');
-  if (mineButton) { mineButton.textContent = 'Mine'; mineButton.setAttribute('aria-label', 'Mine legen'); }
   input.onJoin(onJoin);
   input.onPause(() => { if (state === 'game') setPaused(!paused); });
 

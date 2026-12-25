@@ -26,6 +26,11 @@ In der Aufstellung unten in der Mitte: **Leben pro Panzer**, von 1 bis 10 oder u
 parken im Depot jedes Spielers. Wer getroffen wird, verliert einen davon und fährt mit dem nächsten weiter. Nach
 Einsatz 5, 10 und 15 bekommt jeder einen Reservepanzer zurück.
 
+## Wer ist wer
+
+Rot ist Gefahr: Feindpanzer stehen auf einem roten Kreis, ihre Granaten sind rot. Alles in Gelb, Himbeer, Eisblau
+und Flieder gehört den vier Spielern.
+
 ## Steuerung
 
 | Gerät | Fahren | Zielen | Schießen | Mine |

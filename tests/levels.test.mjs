@@ -74,7 +74,7 @@ test('20 Einsätze mit Label, Name, Akt und Zeile in der richtigen Reihenfolge',
   });
 });
 
-test('Zeilen: ein Satz, höchstens 60 Zeichen, kein Ausrufezeichen, kein Emoji, keine Stadionwörter, alle verschieden', () => {
+test('Zeilen: ein bis drei kurze Sätze, höchstens 60 Zeichen, kein Ausrufezeichen, kein Emoji, keine Stadionwörter, alle verschieden', () => {
   const seen = new Set();
   const banned = /\b(Stadion|Bier|Ball|Tor|Fan|Fans|Derby|Halbzeit|Flutlicht|Platzwart|Tribüne|Rasen)\b/u;
   for (const m of MISSIONS) {
@@ -82,7 +82,7 @@ test('Zeilen: ein Satz, höchstens 60 Zeichen, kein Ausrufezeichen, kein Emoji, 
     assert.ok(n >= 10 && n <= 60, `${m.label} Länge ${n}`);
     assert.ok(!m.line.includes('!'), `${m.label} Ausrufezeichen`);
     assert.ok(/\.$/.test(m.line), `${m.label} endet nicht mit Punkt`);
-    assert.equal((m.line.match(/[.?!]/g) || []).length, 1, `${m.label} mehr als ein Satz`);
+    assert.ok((m.line.match(/[.?!]/g) || []).length <= 3, `${m.label} mehr als drei Sätze`);
     assert.ok(!/\p{Extended_Pictographic}/u.test(m.line), `${m.label} Emoji`);
     assert.ok(!banned.test(m.line), `${m.label} Stadionwort`);
     assert.ok(!seen.has(m.line), `${m.label} doppelt`);

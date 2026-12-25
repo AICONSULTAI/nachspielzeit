@@ -1,4 +1,4 @@
-// Nachspielzeit: reine Spiellogik (kein DOM, deterministisch über den Seed)
+// Kettenreaktion: reine Spiellogik (kein DOM, deterministisch über den Seed)
 import { MISSIONS } from './levels.js';
 import { enemyThink, lineOfSight, visibleEnemy } from './ai.js';
 

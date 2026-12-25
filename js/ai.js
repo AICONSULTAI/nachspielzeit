@@ -1,4 +1,4 @@
-// Nachspielzeit: Gegnerverhalten und Bot-Mitspieler. Importierte Konstanten nur in Funktionen benutzen (Zirkelimport).
+// Kettenreaktion: Gegnerverhalten und Bot-Mitspieler. Importierte Konstanten nur in Funktionen benutzen (Zirkelimport).
 import { W, H, PLAYER_R, SHELL_R, MINE_R, moveShell, angleDiff, blockedForVehicle } from './sim.js';
 
 const TAU = Math.PI * 2;
@@ -508,7 +508,7 @@ export function botInput(game, playerId, dt) {
       if (best === Infinity) { dx = target.x - p.x - (target.y - p.y) * s.strafe * 0.5; dy = target.y - p.y + (target.x - p.x) * s.strafe * 0.5; }
     }
   }
-  // Rauchtopf: nah am Gegner, an Kisten ohne Weg, oder gegen Schilde
+  // Mine: nah am Gegner, an Kisten ohne Weg, oder gegen Schilde
   if (s.mineCd <= 0 && p.minesLeft > 0 && mineUseful(game, p, target, d)) { out.mine = true; s.mineCd = 5; }
 
   s.stuckT += dt;

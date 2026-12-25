@@ -1,9 +1,9 @@
-// Bälle, Rauchtöpfe, Rauch, Partikel, Druckwellen, Bruchstücke, Regen.
+// Granaten, Minen, Rauch, Partikel, Druckwellen, Bruchstücke, Wracks, Wetter.
 import * as THREE from 'three';
-import { Builder, rbox, cyl, canvas, canvasTex, glowTex, noiseField, rng, toX, toZ, PLAYER_COLORS, disposeTree, clamp } from './util.js';
+import { Builder, rbox, cyl, canvas, canvasTex, glowTex, noiseField, rng, toX, toZ, PLAYER_COLORS, DANGER, BAND_COLORS, clamp, merge } from './util.js';
 
 const PI = Math.PI;
-export const BALL_Y = 0.56;
+export const SHELL_Y = 0.6;
 
 class Points {                       // gepoolte Punktpartikel
   constructor(scene, n, additive) {
@@ -20,7 +20,7 @@ class Points {                       // gepoolte Punktpartikel
       uniforms: { uScale: { value: 900 } },
       vertexShader: `uniform float uScale; attribute vec2 data; attribute vec3 color; varying vec3 vC; varying float vA;
         void main(){ vC=color; vA=data.y; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=data.x*uScale/-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `varying vec3 vC; varying float vA; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=smoothstep(1.,${additive ? '0.' : '0.35'},d)*vA; if(a<.01) discard; gl_FragColor=vec4(vC,a); }`,
+      fragmentShader: `varying vec3 vC; varying float vA; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=smoothstep(1.,${additive ? '0.' : '0.05'},d)*vA*${additive ? '1.' : '.72'}; if(a<.01) discard; gl_FragColor=vec4(vC,a); }`,
     });
     this.obj = new THREE.Points(g, this.mat); this.obj.frustumCulled = false; this.obj.renderOrder = 6; scene.add(this.obj);
   }
@@ -38,21 +38,11 @@ class Points {                       // gepoolte Punktpartikel
       this.p[k] += this.v[k] * dt; this.p[k + 1] = Math.max(0.02, this.p[k + 1] + this.v[k + 1] * dt); this.p[k + 2] += this.v[k + 2] * dt;
       const t = 1 - Math.max(0, this.life[i]) / this.max[i];
       this.d[i * 2] = this.meta[m] + (this.meta[m + 1] - this.meta[m]) * t;
-      this.d[i * 2 + 1] = Math.min(1, (1 - t) * 1.8);
+      this.d[i * 2 + 1] = Math.min(1, (1 - t) * 1.8, t * 7 + 0.2);
     }
     const a = this.obj.geometry.attributes; a.position.needsUpdate = a.color.needsUpdate = a.data.needsUpdate = true;
   }
   clear() { this.life.fill(0); }
-}
-
-function leatherTexture() {
-  const c = canvas(128, 64), x = c.getContext('2d'), r = rng(4);
-  x.fillStyle = '#f1dfb8'; x.fillRect(0, 0, 128, 64);
-  for (let i = 0; i < 700; i++) { x.fillStyle = `rgba(150,95,45,${r() * 0.25})`; x.fillRect(r() * 128, r() * 64, 2, 2); }
-  x.strokeStyle = '#8a3b22'; x.lineWidth = 3; x.beginPath();
-  for (let i = 0; i <= 128; i += 2) x.lineTo(i, 32 + Math.sin(i / 128 * PI * 4) * 17);
-  x.stroke();
-  return canvasTex(c);
 }
 
 function puffTexture(seed) {
@@ -68,73 +58,82 @@ function puffTexture(seed) {
 
 export function createEffects(scene, ground) {
   const sparks = new Points(scene, 900, true), dust = new Points(scene, 1400, false);
-  const col = new THREE.Color(), tmp = new THREE.Object3D(), Y = new THREE.Vector3(0, 1, 0);
+  const col = new THREE.Color(), tint = new THREE.Color(), white = new THREE.Color('#fff'), tmp = new THREE.Object3D(), Y = new THREE.Vector3(0, 1, 0);
   const rand = (a, b) => a + Math.random() * (b - a);
 
-  // ---------- Bälle ----------
+  // ---------- Granaten ----------
   const MAXB = 80;
-  const balls = new THREE.InstancedMesh(new THREE.SphereGeometry(0.135, 16, 12), new THREE.MeshStandardMaterial({ map: leatherTexture(), roughness: 0.35, emissive: '#ffd28a', emissiveIntensity: 1.15 }), MAXB);
-  balls.castShadow = true; balls.frustumCulled = false; balls.count = 0;
+  const shellGeo = merge([
+    { geo: new THREE.CylinderGeometry(0.085, 0.085, 0.2, 12).rotateZ(-PI / 2), color: '#ffffff' },
+    { geo: new THREE.ConeGeometry(0.085, 0.16, 12).rotateZ(-PI / 2).translate(0.18, 0, 0), color: '#ffffff' },
+    { geo: new THREE.CylinderGeometry(0.098, 0.098, 0.05, 12).rotateZ(-PI / 2).translate(-0.11, 0, 0), color: '#d8a860' },
+  ]);
+  const shells = new THREE.InstancedMesh(shellGeo, new THREE.MeshBasicMaterial({ vertexColors: true }), MAXB);
+  shells.castShadow = true; shells.frustumCulled = false; shells.count = 0;
   const trailTex = (() => {
     const c = canvas(128, 32), x = c.getContext('2d');
     for (let i = 0; i < 128; i++) { const t = i / 127, h = 2 + t * 13; const g = x.createLinearGradient(0, 16 - h, 0, 16 + h); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, `rgba(255,255,255,${t * t})`); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(i, 16 - h, 1, h * 2); }
     return canvasTex(c);
   })();
-  const trailGeo = new THREE.PlaneGeometry(1, 0.3).rotateX(-PI / 2).translate(-0.5, 0, 0);
+  const trailGeo = new THREE.PlaneGeometry(1, 0.26).rotateX(-PI / 2).translate(-0.56, 0, 0);
   const trails = new THREE.InstancedMesh(trailGeo, new THREE.MeshBasicMaterial({ map: trailTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAXB);
   trails.frustumCulled = false; trails.count = 0; trails.renderOrder = 5;
-  const halos = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.8, 0.8).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: glowTex(), transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }), MAXB);
+  const halos = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.0, 1.0).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: glowTex(), transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending }), MAXB);
   halos.frustumCulled = false; halos.count = 0;
-  for (let i = 0; i < MAXB; i++) { trails.setColorAt(i, col.set('#fff')); halos.setColorAt(i, col); }
-  scene.add(balls, trails, halos);
+  // dunkler Teller unter jeder Granate: hebt sie auf Sand, Schnee und Beton gleich gut ab
+  const plates = new THREE.InstancedMesh(new THREE.CircleGeometry(0.24, 20).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#0d0b10', transparent: true, opacity: 0.62, depthWrite: false }), MAXB);
+  plates.frustumCulled = false; plates.count = 0; plates.renderOrder = 3; scene.add(plates);
+  for (let i = 0; i < MAXB; i++) { trails.setColorAt(i, col.set('#fff')); halos.setColorAt(i, col); shells.setColorAt(i, col); }
+  scene.add(shells, trails, halos);
   const born = new Map();
 
-  function syncBalls(list, time, dt) {
+  function syncShells(list, time, dt) {
     let n = 0;
     for (const b of list) {
       if (n >= MAXB) break;
       const X = toX(b.x), Z = toZ(b.y), a = Math.atan2(b.vy, b.vx), sp = Math.hypot(b.vx, b.vy);
-      let age = (born.get(b.id) ?? 0) + dt; born.set(b.id, age);
-      tmp.position.set(X, BALL_Y, Z); tmp.rotation.set(0, -a, -time * sp * 3, 'YXZ'); tmp.scale.setScalar(1); tmp.updateMatrix(); balls.setMatrixAt(n, tmp.matrix);
+      const foe = b.owner?.kind !== 'p';
+      const age = (born.get(b.id) ?? 0) + dt; born.set(b.id, age);
+      tmp.position.set(X, SHELL_Y, Z); tmp.rotation.set(time * 14, -a, 0, 'YXZ'); tmp.scale.setScalar(foe ? 1.5 : 1.15); tmp.updateMatrix(); shells.setMatrixAt(n, tmp.matrix);
       tmp.rotation.set(0, -a, 0); tmp.scale.set(Math.min(1.5, age * sp * 0.8) + 0.05, 1, 1); tmp.updateMatrix(); trails.setMatrixAt(n, tmp.matrix);
-      if (b.owner?.kind === 'p') col.set(PLAYER_COLORS[b.owner.id] || '#fff'); else col.set('#ff7a3c');
-      trails.setColorAt(n, col.multiplyScalar(1.5)); halos.setColorAt(n, col);
-      tmp.position.set(X, 0.03, Z); tmp.scale.setScalar(1); tmp.rotation.set(0, 0, 0); tmp.updateMatrix(); halos.setMatrixAt(n, tmp.matrix);
+      col.set(foe ? DANGER : PLAYER_COLORS[b.owner.id] || '#fff');
+      shells.setColorAt(n, tint.copy(col).lerp(white, foe ? 0 : 0.35).multiplyScalar(foe ? 1.25 : 1.2));
+      trails.setColorAt(n, col.multiplyScalar(b.hot ? 2.4 : 1.6)); halos.setColorAt(n, col);
+      tmp.position.set(X, 0.035, Z); tmp.scale.setScalar(foe ? 1.25 : 0.8); tmp.rotation.set(0, 0, 0); tmp.updateMatrix(); halos.setMatrixAt(n, tmp.matrix);
+      tmp.position.set(X, SHELL_Y - 0.16, Z); tmp.updateMatrix(); plates.setMatrixAt(n, tmp.matrix);
+      if (b.hot && Math.random() < dt * 12) dust.emit(X - b.vx / sp * 0.35, SHELL_Y, Z - b.vy / sp * 0.35, 0, 0.15, 0, col.set('#b9bcc2'), 0.5, 0.1, 0.3, 0, 1);
       n++;
     }
-    for (const m of [balls, trails, halos]) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    for (const m of [shells, trails, halos, plates]) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     if (born.size > 200) born.clear();
   }
 
-  // ---------- Rauchtöpfe ----------
-  const potMats = {
-    tin: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.65 }),
-    label: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
-  };
-  const potProto = new Builder().add('tin', cyl(0.19, 0.19, 0.3, 20), '#c6ccd4', 0, 0.15, 0).add('label', cyl(0.196, 0.196, 0.15, 20), '#c7342a', 0, 0.15, 0)
-    .add('label', cyl(0.198, 0.198, 0.03, 20), '#f3f6ee', 0, 0.15, 0).add('tin', cyl(0.2, 0.2, 0.025, 20), '#8a919c', 0, 0.305, 0)
-    .add('tin', cyl(0.035, 0.045, 0.07, 10), '#454b55', 0, 0.35, 0).build(potMats);
-  const pots = new Map();
-  function syncPots(list, dt, owners) {
+  // ---------- Minen ----------
+  const mineMats = { steel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.75 }) };
+  const mb = new Builder().add('steel', cyl(0.27, 0.31, 0.09, 24), '#9aa4b0', 0, 0.045, 0).add('steel', cyl(0.17, 0.21, 0.06, 24), '#69727e', 0, 0.115, 0);
+  for (let k = 0; k < 6; k++) mb.add('steel', cyl(0.028, 0.028, 0.05, 8), '#2c313a', Math.cos(k * PI / 3) * 0.235, 0.11, Math.sin(k * PI / 3) * 0.235);
+  const mineProto = mb.build(mineMats);
+  const mines = new Map();
+  function syncMines(list, dt) {
     for (const p of list) {
-      let o = pots.get(p.id);
+      let o = mines.get(p.id);
       if (!o) {
-        const root = potProto.clone(true);
-        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial()); lamp.position.y = 0.41; root.add(lamp);
-        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ff3b20', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); halo.position.y = 0.42; root.add(halo);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.27, 0.33, 32).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: PLAYER_COLORS[p.owner?.id ?? p.owner] || '#ff5533', transparent: true, opacity: 0.7, depthWrite: false })); ring.position.y = 0.02; root.add(ring);
-        scene.add(root); o = { root, lamp, halo, ring, t: 0 }; pots.set(p.id, o);
+        const root = mineProto.clone(true);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), new THREE.MeshBasicMaterial()); lamp.position.y = 0.17; root.add(lamp);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ff3b20', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); halo.position.y = 0.2; root.add(halo);
+        const own = p.owner?.kind === 'p' ? PLAYER_COLORS[p.owner.id] : DANGER;
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.41, 32).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: own, transparent: true, opacity: 0.85, depthWrite: false })); ring.position.y = 0.025; root.add(ring);
+        scene.add(root); o = { root, lamp, halo, ring, t: 0 }; mines.set(p.id, o);
       }
       o.seen = true; o.root.position.set(toX(p.x), 0, toZ(p.y));
-      o.t += dt * (p.fuse < 2 ? 5 + (2 - p.fuse) * 5 : p.armed ? 1.4 : 0.5);
-      const on = o.t % 1 < 0.4;
-      o.lamp.material.color.setRGB(on ? 4 : 0.25, on ? 0.6 : 0.02, on ? 0.2 : 0.01);
-      o.halo.scale.setScalar(on ? 1.0 : 0.25);
-      if (Math.random() < dt * (p.armed ? 9 : 2)) dust.emit(o.root.position.x, 0.45, o.root.position.z, rand(-.1, .1), rand(.3, .6), rand(-.1, .1), col.set('#c9ced6'), 1.1, 0.12, 0.42);
+      o.t += dt * (p.fuse < 2 ? 4 + (2 - p.fuse) * 4 : p.armed ? 1.4 : 0.5);
+      const on = o.t % 1 < 0.45;
+      o.lamp.material.color.setRGB(on ? 4 : 0.3, on ? 0.6 : 0.03, on ? 0.2 : 0.02);
+      o.halo.scale.setScalar(on ? 1.1 : 0.25);
     }
-    for (const [id, o] of pots) if (!o.seen) { disposePot(o); pots.delete(id); } else o.seen = false;
+    for (const [id, o] of mines) if (!o.seen) { disposeMine(o); mines.delete(id); } else o.seen = false;
   }
-  const disposePot = o => { scene.remove(o.root); o.lamp.material.dispose(); o.lamp.geometry.dispose(); o.halo.material.dispose(); o.ring.material.dispose(); o.ring.geometry.dispose(); };
+  const disposeMine = o => { scene.remove(o.root); o.lamp.material.dispose(); o.lamp.geometry.dispose(); o.halo.material.dispose(); o.ring.material.dispose(); o.ring.geometry.dispose(); };
 
   // ---------- Rauch ----------
   const puffs = [puffTexture(12), puffTexture(34)];
@@ -192,50 +191,111 @@ export function createEffects(scene, ground) {
     debris.setColorAt(i, col.set(color)); debris.instanceColor.needsUpdate = true;
   }
   function shatter(X, Z, color, big) {
-    const n = big ? 34 : 6 + (Math.random() * 3 | 0);
-    for (let i = 0; i < n; i++) chunk(X + rand(-.2, .2), 0.45, Z + rand(-.2, .2), i % 3 === 0 ? color : i % 3 === 1 ? '#2b3038' : '#4a525e', rand(.1, .3) * (big ? 1.8 : 1), rand(.06, .14), rand(.1, .24) * (big ? 1.6 : 1), big ? 5 : 3.2);
-    chunk(X, 0.3, Z, '#15171b', 0.5, 0.12, 0.16, 2);          // Kettenstück
-    chunk(X, 0.6, Z, color, 0.3, 0.18, 0.3, 1.6);             // Turm
+    const n = big ? 34 : 5;
+    for (let i = 0; i < n; i++) chunk(X + rand(-.2, .2), 0.45, Z + rand(-.2, .2), i % 3 === 0 ? color : i % 3 === 1 ? '#2b3038' : '#4a525e', rand(.1, .3) * (big ? 1.8 : 1), rand(.06, .14), rand(.1, .24) * (big ? 1.6 : 1), big ? 4 : 1.5);
+    chunk(X, 0.3, Z, '#15171b', 0.5, 0.12, 0.16, 2, 1.5);          // Kettenstück
   }
 
-  // ---------- Regen ----------
-  const RN = 1800, rp = new Float32Array(RN * 6), re = new Float32Array(RN * 2), rr = rng(6);
-  for (let i = 0; i < RN; i++) { const x = rr() * 40 - 20, y = rr() * 12, z = rr() * 26 - 13; rp.set([x, y, z, x, y, z], i * 6); re[i * 2 + 1] = 1; }
+  // ---------- Wracks: Wanne brennt, Turm fliegt ----------
+  const charred = new THREE.MeshStandardMaterial({ color: '#14110f', roughness: 0.75, metalness: 0.3 });
+  const wrecks = [];
+  function wreck(vehicle) {
+    if (wrecks.length >= 8) removeWreck(wrecks.shift());
+    const root = vehicle.root.clone(true), drop = [];
+    root.visible = true;
+    root.traverse(o => {
+      if (o.name === 'fx' || o.isSprite || o.material?.transparent || o.material?.blending === THREE.AdditiveBlending) drop.push(o);
+      else if (o.isMesh) o.material = charred;
+    });
+    for (const o of drop) o.removeFromParent();
+    scene.add(root);
+    const t = root.getObjectByName('turret') || root.getObjectByName('spinner');
+    const w = { root, t: 0, turret: t, v: new THREE.Vector3(rand(-1.6, 1.6), rand(4.5, 6), rand(-1.6, 1.6)), spin: new THREE.Vector3(rand(-6, 6), rand(-5, 5), rand(-6, 6)), x: root.position.x, z: root.position.z, big: vehicle.type === 'koloss' };
+    if (t) scene.attach(t);
+    wrecks.push(w);
+  }
+  function removeWreck(w) { scene.remove(w.root); if (w.turret) scene.remove(w.turret); }
+  function updateWrecks(dt) {
+    for (let i = wrecks.length - 1; i >= 0; i--) {
+      const w = wrecks[i]; w.t += dt;
+      if (w.turret) {
+        if (w.turret.position.y > -0.3 || w.v.y > 0) {
+          w.v.y -= 12 * dt; w.turret.position.addScaledVector(w.v, dt);
+          w.turret.rotation.x += w.spin.x * dt; w.turret.rotation.y += w.spin.y * dt; w.turret.rotation.z += w.spin.z * dt;
+          if (w.turret.position.y < -0.25 && w.v.y < 0) { w.turret.position.y = -0.28; w.v.set(0, 0, 0); w.spin.set(0, 0, 0); w.turret.rotation.x = 0.5; w.turret.rotation.z = 0.25; }
+        }
+      }
+      if (w.t < (w.big ? 4 : 1.2) && Math.random() < dt * (w.big ? 60 : 20)) {
+        const s = w.big ? 1.1 : 0.3;
+        sparks.emit(w.x + rand(-s, s), 0.35, w.z + rand(-s, s), rand(-.15, .15), rand(.7, 1.6), rand(-.15, .15), col.setRGB(3.2, rand(.8, 1.7), .2), rand(.25, .55), w.big ? 0.8 : 0.42, 0.06);
+        if (Math.random() < 0.25) dust.emit(w.x + rand(-s, s), 0.7, w.z + rand(-s, s), rand(-.2, .3), rand(.8, 1.4), rand(-.2, .2), col.set('#24211f'), rand(.6, 1), 0.3, w.big ? 1.8 : 0.8, 0, .3);
+      }
+      const stay = w.big ? 4 : 1.4;       // danach versinkt das Wrack, übrig bleibt nur der Brandfleck
+      if (w.t > stay) { w.root.position.y -= dt * 1.1; if (w.turret) w.turret.position.y -= dt * 1.1; }
+      if (w.t > stay + 1) { removeWreck(w); wrecks.splice(i, 1); }
+    }
+  }
+
+  // ---------- Wetter ----------
+  const RN = 1600, rp = new Float32Array(RN * 6), re = new Float32Array(RN * 2), rr = rng(6);
+  for (let i = 0; i < RN; i++) { const x = rr() * 46 - 23, y = rr() * 12, z = rr() * 30 - 15; rp.set([x, y, z, x, y, z], i * 6); re[i * 2 + 1] = 1; }
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3)); rg.setAttribute('end', new THREE.BufferAttribute(re, 1));
   const rain = new THREE.LineSegments(rg, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: { value: 0 } },
     vertexShader: `uniform float uTime; attribute float end; varying float vA;
-      void main(){ vec3 p=position; p.y=mod(p.y-uTime*13.,12.); p.x+=p.y*.14; p+=vec3(.09,.65,0.)*end; vA=(1.-end)*.55+.03; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
-    fragmentShader: `varying float vA; void main(){ gl_FragColor=vec4(.6,.75,1.,vA*.55); }`,
+      void main(){ vec3 p=position; p.y=mod(p.y-uTime*13.,12.); p.x+=p.y*.14; p+=vec3(.08,.55,0.)*end; vA=(1.-end)*.5+.03; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
+    fragmentShader: `varying float vA; void main(){ gl_FragColor=vec4(.6,.75,1.,vA*.2); }`,
   }));
   rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+  // Schnee, Glutfunken: schwebende Punkte
+  const FN = 900, fp = new Float32Array(FN * 3);
+  for (let i = 0; i < FN; i++) fp.set([rr() * 46 - 23, rr() * 10, rr() * 30 - 15], i * 3);
+  const flakeMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uScale: { value: 900 }, uDir: { value: -0.8 }, uColor: { value: new THREE.Color() }, uSize: { value: 0.1 } },
+    vertexShader: `uniform float uTime,uScale,uDir,uSize;
+      void main(){ vec3 p=position; float k=fract(sin(p.x*12.3+p.z*4.1)*999.);
+        p.y=mod(p.y+uTime*uDir*(.6+k*.8),10.); p.x+=sin(uTime*(.6+k)+k*30.)*.6; p.z+=cos(uTime*.5+k*20.)*.4;
+        vec4 mv=modelViewMatrix*vec4(p,1.); gl_PointSize=uSize*(.5+k)*uScale/-mv.z; gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: `uniform vec3 uColor; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=smoothstep(1.,.2,d)*.85; if(a<.02) discard; gl_FragColor=vec4(uColor,a); }`,
+  });
+  const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+  const flakes = new THREE.Points(fg, flakeMat); flakes.frustumCulled = false; flakes.visible = false; scene.add(flakes);
+  function setWeather(act) {
+    rain.visible = act === 1;
+    flakes.visible = act === 2 || act === 3;
+    const U = flakeMat.uniforms;
+    if (act === 2) { U.uColor.value.set('#ffffff'); U.uSize.value = 0.11; U.uDir.value = -0.9; flakeMat.blending = THREE.NormalBlending; flakes.geometry.setDrawRange(0, 320); }
+    if (act === 3) { U.uColor.value.setRGB(3, 0.9, 0.15); U.uSize.value = 0.07; U.uDir.value = 0.7; flakeMat.blending = THREE.AdditiveBlending; flakes.geometry.setDrawRange(0, 90); }
+  }
+  const dustCloud = (x, z) => dust.emit(x + rand(-.4, .4), 0.35, z + rand(-.6, .6), rand(-.8, -.1), rand(.3, .9), rand(-.2, .2), col.set('#c9985f'), rand(1.6, 3), 0.8, rand(2.2, 3.6), 0, .4);
 
   // ---------- Ereignisse ----------
   const chalk = () => col.set('#eef1e8');
   function muzzle(X, Z, a) {
     const cx = Math.cos(a), cz = Math.sin(a), x = X + cx * 0.72, z = Z + cz * 0.72;
-    for (let i = 0; i < 14; i++) { const s = rand(.5, 2.6), da = a + rand(-.45, .45); dust.emit(x, BALL_Y, z, Math.cos(da) * s, rand(0, .5), Math.sin(da) * s, chalk(), rand(.3, .7), 0.12, 0.4, 0, 4); }
-    for (let i = 0; i < 5; i++) sparks.emit(x, BALL_Y, z, cx * rand(1, 4) + rand(-1, 1), rand(-.3, .8), cz * rand(1, 4) + rand(-1, 1), col.setRGB(3, 1.8, .6), rand(.08, .18), 0.16, 0.02);
+    for (let i = 0; i < 4; i++) { const s = rand(.5, 2.6), da = a + rand(-.45, .45); dust.emit(x, SHELL_Y, z, Math.cos(da) * s, rand(0, .5), Math.sin(da) * s, chalk(), rand(.18, .35), 0.1, 0.28, 0, 4); }
+    for (let i = 0; i < 5; i++) sparks.emit(x, SHELL_Y, z, cx * rand(1, 4) + rand(-1, 1), rand(-.3, .8), cz * rand(1, 4) + rand(-1, 1), col.setRGB(3, 1.8, .6), rand(.08, .18), 0.16, 0.02);
     fireball(x, z, 0.45, '#ffcf8a');
   }
   function spark(X, Z, n, color, speed = 4) {
-    for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = rand(1, speed); sparks.emit(X, BALL_Y, Z, Math.cos(a) * s, rand(.5, 3), Math.sin(a) * s, col.set(color).multiplyScalar(3), rand(.15, .45), 0.11, 0.02, 9, 1); }
+    for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = rand(1, speed); sparks.emit(X, SHELL_Y, Z, Math.cos(a) * s, rand(.5, 3), Math.sin(a) * s, col.set(color).multiplyScalar(3), rand(.15, .45), 0.11, 0.02, 9, 1); }
   }
   function puff(X, Z, n, color, size = 0.5, speed = 2) {
-    for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = rand(.2, speed); dust.emit(X, rand(.1, .5), Z, Math.cos(a) * s, rand(.2, 1.1), Math.sin(a) * s, col.set(color), rand(.5, 1.2), size * .4, size * rand(1, 1.8), 0, 2.5); }
+    for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = rand(.2, speed); dust.emit(X, rand(.1, .5), Z, Math.cos(a) * s, rand(.2, 1.1), Math.sin(a) * s, col.set(color), rand(.3, .7), size * .35, size * rand(.8, 1.3), 0, 2.5); }
   }
   function explode(X, Z, r) {
     fireball(X, Z, r * 1.6, '#ffa040'); flash(X, Z, 40);
     ring(X, Z, r, 0.45, '#ffffff', 0.12); ring(X, Z, r * 0.75, 0.6, '#ffc080', 0.3);
-    for (let i = 0; i < 90; i++) { const a = Math.random() * 7, s = rand(1, r * 3.6); dust.emit(X, rand(.1, .6), Z, Math.cos(a) * s, rand(0, 2), Math.sin(a) * s, chalk(), rand(.6, 1.5), 0.3, rand(.7, 1.3), 0.4, 3.4); }
-    for (let i = 0; i < 24; i++) dust.emit(X + rand(-.5, .5), rand(.2, .8), Z + rand(-.5, .5), rand(-.4, .4), rand(.6, 1.6), rand(-.4, .4), col.set('#3c404a'), rand(1, 2.2), 0.5, 1.4, 0, 1);
+    for (let i = 0; i < 34; i++) { const a = Math.random() * 7, s = rand(1, r * 3.6); dust.emit(X, rand(.1, .6), Z, Math.cos(a) * s, rand(0, 2), Math.sin(a) * s, chalk(), rand(.35, .8), 0.3, rand(.6, 1), 0.4, 3.4); }
+    for (let i = 0; i < 8; i++) dust.emit(X + rand(-.5, .5), rand(.2, .8), Z + rand(-.5, .5), rand(-.4, .4), rand(.6, 1.6), rand(-.4, .4), col.set('#3c404a'), rand(.5, 1), 0.4, 1, 0, 1);
     spark(X, Z, 46, '#ffb040', 8);
-    for (let i = 0; i < 26; i++) chunk(X + rand(-.6, .6), 0.1, Z + rand(-.6, .6), i % 4 ? '#2a7a4d' : '#5a4630', rand(.08, .2), 0.04, rand(.08, .18), 3.5, 3);
+    for (let i = 0; i < 12; i++) chunk(X + rand(-.6, .6), 0.1, Z + rand(-.6, .6), i % 4 ? '#8a6a48' : '#4a3a2c', rand(.08, .2), 0.04, rand(.08, .18), 3.5, 1.4);
     ground.scorch(X, Z, r * 0.8);
   }
 
   function update(dt, time) {
-    sparks.update(dt); dust.update(dt);
+    sparks.update(dt); dust.update(dt); updateWrecks(dt); flakeMat.uniforms.uTime.value = time;
     for (const o of rings) if (o.m.visible) { o.t += dt; const k = o.t / o.d; if (k >= 1) { o.m.visible = false; continue; } const s = o.r * (0.15 + 0.85 * (1 - (1 - k) * (1 - k))); o.m.scale.set(s, 1, s); o.m.material.opacity = (1 - k) * 0.85; }
     for (const o of fireballs) if (o.s.visible) { o.t += dt; const k = o.t / (o.r > 1 ? 0.4 : 0.1); if (k >= 1) { o.s.visible = false; continue; } o.s.scale.setScalar(o.r * (0.6 + k)); o.s.material.opacity = 1 - k; }
     for (const l of flashes) l.intensity *= Math.exp(-dt * 9);
@@ -255,20 +315,21 @@ export function createEffects(scene, ground) {
     }
     if (rain.visible) {
       rain.material.uniforms.uTime.value = time;
-      for (let i = 0; i < 3; i++) if (Math.random() < 0.8) dust.emit(rand(-13, 13), 0.04, rand(-7.5, 7.5), 0, 0.5, 0, col.set('#a9c4dd'), 0.22, 0.06, 0.16, 3);
+      if (Math.random() < 0.5) dust.emit(rand(-13, 13), 0.04, rand(-7.5, 7.5), 0, 0.5, 0, col.set('#a9c4dd'), 0.22, 0.06, 0.16, 3);
     }
   }
 
   function clear() {
     sparks.clear(); dust.clear(); born.clear();
-    for (const o of pots.values()) disposePot(o); pots.clear();
+    for (const o of mines.values()) disposeMine(o); mines.clear();
+    for (const w of wrecks) removeWreck(w); wrecks.length = 0;
     for (const o of smokes.values()) disposeSmoke(o); smokes.clear();
     for (const d of D) d.t = 0; for (let i = 0; i < MAXD; i++) debris.setMatrixAt(i, zero); debris.instanceMatrix.needsUpdate = true;
-    for (const o of rings) o.m.visible = false; balls.count = trails.count = halos.count = 0;
+    for (const o of rings) o.m.visible = false; shells.count = trails.count = halos.count = plates.count = 0;
   }
 
   return {
-    rain, syncBalls, syncPots, syncSmokes, muzzle, spark, puff, explode, ring, flash, fireball, shatter, chunk, update, clear, sparks, dust,
-    setScale(s) { sparks.mat.uniforms.uScale.value = dust.mat.uniforms.uScale.value = s; },
+    setWeather, wreck, dustCloud, syncShells, syncMines, syncSmokes, muzzle, spark, puff, explode, ring, flash, fireball, shatter, chunk, update, clear, sparks, dust,
+    setScale(s) { sparks.mat.uniforms.uScale.value = dust.mat.uniforms.uScale.value = flakeMat.uniforms.uScale.value = s; },
   };
 }

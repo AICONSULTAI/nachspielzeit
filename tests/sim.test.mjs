@@ -201,7 +201,7 @@ test('Teambeschuss aus/an und eigener Abpraller', () => {
   assert.equal(g.players[0].alive, false);
 });
 
-test('Rauchtopf: Kette, Kisten, Zählung', () => {
+test('Mine: Kette, Kisten, Zählung', () => {
   const g = mk({ edits: [[11, 6, 'X'], [11, 8, '#']] });
   const p = g.players[0];
   park(p, 10.5, 6.5);
@@ -269,7 +269,7 @@ test('Kehrer: alert, Sturm, benommen', () => {
   assert.ok(stunned && !k.charging);
 });
 
-test('KURATOR: Schildplatten, Lücken, Topf, zwei Beschwörungen', () => {
+test('Koloss: Schildplatten, Lücken, Mine, zwei Beschwörungen', () => {
   const g = mk();
   g.enemies.length = 0;
   const boss = S.spawnEnemy(g, 'koloss', 13, 7.5);

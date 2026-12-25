@@ -9,6 +9,7 @@ const SLOT_RESERVE_MS = 60000;          // Platz bleibt so lange für dasselbe H
 const STATE_EVERY_MS = 500;             // Rückmeldung an die Handys (Herzschlag)
 const OPEN_TIMEOUT_MS = 12000;
 const PEER_PREFIX = 'kettenreaktion-';
+export const UNLIMITED = 99;
 const PEER_TRIES = 8;
 
 export const MSG = {
@@ -67,11 +68,12 @@ export function validatePadMessage(msg) {
   return { mx: x, my: y, aim: a, autoAim, fire, mine };
 }
 
-/** Zustand für das Handy: { seat, color, lives, alive }; lives 0..10 (Unendlich wird als 10 gesendet). */
+/** Zustand für das Handy: { seat, color, lives, alive }; lives 0..10, 99 = unbegrenzt. */
 export function normalizeState(s = {}) {
   const seat = Number.isInteger(s.seat) && s.seat >= 0 && s.seat < SLOTS ? s.seat : null;
   const color = typeof s.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.color) ? s.color : null;
-  const lives = isNum(s.lives) ? Math.max(0, Math.min(10, Math.round(s.lives))) : 0;
+  // 99 bedeutet unbegrenzte Leben (Infinity wird dazu)
+  const lives = s.lives === Infinity ? UNLIMITED : isNum(s.lives) ? Math.max(0, Math.min(UNLIMITED, Math.round(s.lives))) : 0;
   return { seat, color, lives, alive: s.alive === true };
 }
 

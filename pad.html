@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#10233b">
+<meta name="theme-color" content="#2a2c28">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Nachspielzeit · Handy-Controller</title>
+<title>Kettenreaktion · Handy-Steuerung</title>
 <style>
 @font-face { font-family: 'Saira Stencil One'; font-style: normal; font-weight: 400; font-display: swap;
   src: url(vendor/fonts/saira-stencil-one-latin-400-normal.woff2) format('woff2');
@@ -20,17 +20,18 @@
   src: url(vendor/fonts/sofia-sans-condensed-latin-ext-wght-normal.woff2) format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
-:root { --c: #10233b; --ink: #f3f6ee; --dim: rgba(243, 246, 238, .55); }
+/* Vor dem Beitritt: Hintergrund #2a2c28, Text hell (Kontrast ca. 12:1). Nach Beitritt: Spielerfarbe, Text dunkel. */
+:root { --c: #2a2c28; --ink: #f3f6ee; --sub: #cfd3c9; }
 * { box-sizing: border-box; }
 html, body {
   margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
   background: var(--c); color: var(--ink);
   font-family: 'Sofia Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent; letter-spacing: 0; text-transform: none;
 }
 body { position: fixed; inset: 0; transition: background-color .35s ease, color .35s ease; }
-body.joined { --ink: #10233b; --dim: rgba(16, 35, 59, .6); }
+body.joined { --ink: #10233b; --sub: #10233b; }
 .hidden { display: none !important; }
 
 #zl, #zr { position: absolute; top: 0; bottom: 0; width: 50%; touch-action: none; }
@@ -39,7 +40,7 @@ body.joined { --ink: #10233b; --dim: rgba(16, 35, 59, .6); }
 
 .ring {
   position: absolute; left: 0; top: 0; width: 140px; height: 140px; margin: -70px 0 0 -70px;
-  border-radius: 50%; border: 2px solid var(--dim); background: rgba(16, 35, 59, .08);
+  border-radius: 50%; border: 2px solid var(--sub); background: rgba(16, 35, 59, .08);
   display: none; pointer-events: none;
 }
 .ring.on { display: block; }
@@ -49,72 +50,79 @@ body.joined { --ink: #10233b; --dim: rgba(16, 35, 59, .6); }
 }
 
 #hud { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#lbl { font-size: clamp(18px, 5vh, 26px); color: var(--sub); }
 #num {
-  font-family: 'Saira Stencil One', 'Arial Black', sans-serif; font-size: clamp(84px, 40vh, 230px); line-height: .9;
-  text-shadow: 0 4px 0 rgba(0, 0, 0, .18);
+  font-family: 'Saira Stencil One', 'Arial Black', sans-serif; font-size: clamp(84px, 38vh, 220px); line-height: .95;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, .15);
 }
-#lbl { font-size: clamp(16px, 5vh, 26px); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin-top: 4px; }
-#dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; max-width: 80vw; min-height: 14px; }
-#dots b { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); display: block; }
-#hint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: clamp(16px, 4.6vh, 24px); color: var(--dim); }
+#tanks { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; max-width: 80vw; min-height: 22px; }
+#tanks svg { width: 44px; height: 24px; fill: var(--ink); display: block; }
+#hint { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; font-size: clamp(17px, 4.6vh, 24px); color: var(--sub); padding: 0 12px; }
 
 #status {
-  position: absolute; left: 14px; top: 12px; padding: 7px 14px 7px 12px; border-radius: 999px;
-  background: rgba(16, 35, 59, .16); font-size: 18px; letter-spacing: .04em; display: flex; align-items: center; gap: 8px;
-  pointer-events: none; max-width: 60vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: absolute; left: 14px; top: 14px; font-size: 19px; display: flex; align-items: center; gap: 9px;
+  pointer-events: none; max-width: 60vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink);
 }
-#status::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #ffcf33; flex: none; }
+#status::before { content: ''; width: 11px; height: 11px; border-radius: 50%; background: #ffcf33; flex: none; }
 #status.ok::before { background: #6ee38f; }
 #status.lost::before { background: #ff4d7d; }
 
 #mine {
   position: absolute; right: 14px; top: 12px; width: 88px; height: 88px; min-width: 64px; min-height: 64px; z-index: 5;
-  border-radius: 50%; border: 3px solid var(--ink); background: rgba(16, 35, 59, .16); color: var(--ink);
-  font: 700 19px/1 'Sofia Sans Condensed', sans-serif; letter-spacing: .06em; touch-action: none;
+  border-radius: 50%; border: 3px solid var(--ink); background: transparent; color: var(--ink);
+  font: 700 20px/1 'Sofia Sans Condensed', sans-serif; touch-action: none;
 }
 #mine.down { background: var(--ink); color: var(--c); }
-body.joined #mine.down { color: #10233b; }
 
 #join {
   position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding: 24px; background: #10233b; color: #f3f6ee; text-align: center; gap: 14px;
+  padding: 24px; background: #2a2c28; color: #f3f6ee; text-align: center; gap: 14px;
 }
 #join h1 { font-family: 'Saira Stencil One', 'Arial Black', sans-serif; font-weight: 400; font-size: clamp(26px, 7vh, 40px); margin: 0; }
-#join p { margin: 0; font-size: 20px; color: rgba(243, 246, 238, .75); max-width: 36em; }
+#join p { margin: 0; font-size: 20px; color: #cfd3c9; max-width: 36em; }
 #code {
-  width: min(260px, 70vw); font: 400 40px/1.1 'Saira Stencil One', 'Arial Black', sans-serif; text-align: center; letter-spacing: .18em;
-  text-transform: uppercase; padding: 10px 8px; border-radius: 12px; border: 2px solid #63d2ff; background: #0b1a2e; color: #f3f6ee;
+  width: min(260px, 70vw); font: 400 40px/1.1 'Saira Stencil One', 'Arial Black', sans-serif; text-align: center;
+  text-transform: uppercase; padding: 10px 8px; border-radius: 12px; border: 2px solid #63d2ff; background: #1e201d; color: #f3f6ee;
 }
 #go {
   min-width: 200px; min-height: 56px; border-radius: 14px; border: 0; background: #ffcf33; color: #10233b;
-  font: 700 22px/1 'Sofia Sans Condensed', sans-serif; letter-spacing: .05em; padding: 0 22px;
+  font: 700 22px/1 'Sofia Sans Condensed', sans-serif; padding: 0 22px;
 }
-#err { min-height: 1.4em; color: #ff8fb1; font-size: 19px; margin: 0; }
-#note { position: fixed; left: 12px; right: 12px; bottom: 10px; text-align: center; font-size: 17px; color: var(--dim); pointer-events: none; }
+#err { min-height: 1.4em; color: #ffb3c8; font-size: 19px; margin: 0; }
+#note { position: fixed; left: 12px; right: 12px; bottom: 10px; text-align: center; font-size: 17px; color: var(--sub); pointer-events: none; }
 
 @media (orientation: portrait) {
-  #num { font-size: clamp(70px, 26vh, 170px); }
+  #num { font-size: clamp(70px, 24vh, 170px); }
 }
 </style>
 </head>
 <body>
 <div id="zl" aria-label="Fahren"></div>
-<div id="zr" aria-label="Zielen und Feuer"></div>
+<div id="zr" aria-label="Zielen und Schießen"></div>
 <div id="ringL" class="ring" aria-hidden="true"><i></i></div>
 <div id="ringR" class="ring" aria-hidden="true"><i></i></div>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="tank" viewBox="0 0 44 24">
+    <rect x="0" y="15" width="44" height="9" rx="4.5"/>
+    <path d="M7 15 L10 9.5 H34 L37 15 Z"/>
+    <ellipse cx="22" cy="9.5" rx="8" ry="5.2"/>
+    <rect x="28" y="8" width="16" height="3" rx="1.2"/>
+  </symbol>
+</svg>
+
 <div id="hud" aria-live="polite">
+  <div id="lbl">Leben</div>
   <div id="num">–</div>
-  <div id="lbl">Lampen</div>
-  <div id="dots"></div>
+  <div id="tanks" role="img" aria-label=""></div>
 </div>
 <div id="status" role="status">verbinden</div>
-<button id="mine" type="button" aria-label="Rauchtopf legen">Topf</button>
+<button id="mine" type="button" aria-label="Mine legen">Mine</button>
 <div id="hint">Rechts tippen zum Beitreten</div>
 <div id="note" class="hidden"></div>
 
 <section id="join" class="hidden" aria-labelledby="join-title">
-  <h1 id="join-title">Nachspielzeit</h1>
+  <h1 id="join-title">Kettenreaktion</h1>
   <p>Gib den Code ein, der auf dem Bildschirm steht. Fünf Zeichen.</p>
   <input id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Code">
   <button id="go" type="button">Verbinden</button>
@@ -128,17 +136,19 @@ body.joined #mine.down { color: #10233b; }
 
   // ----- Konstanten -----
   const COLORS = ['#ffcf33', '#ff4d7d', '#63d2ff', '#b795ff'];   // Gelb, Himbeer, Eisblau, Flieder
-  const NIGHT = '#10233b';
+  const NIGHT = '#2a2c28';                                       // Hintergrund vor dem Beitritt
+  const UNLIMITED = 99;                                          // Host sendet 99 für unbegrenzte Leben
   const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // ohne 0, O, 1, I
   const STICK_R = 70;                                            // Weg in CSS-Pixeln für volle Auslenkung
   const DEADZONE = 0.18;
   const SEND_MS = 33;                                            // etwa 30 Eingaben pro Sekunde
   const HOST_SILENCE_MS = 3000;
+  const PEER_PREFIX = 'kettenreaktion-';
 
   const $ = (id) => document.getElementById(id);
   const el = {
     zl: $('zl'), zr: $('zr'), ringL: $('ringL'), ringR: $('ringR'),
-    num: $('num'), lbl: $('lbl'), dots: $('dots'), status: $('status'), mine: $('mine'),
+    lbl: $('lbl'), num: $('num'), tanks: $('tanks'), status: $('status'), mine: $('mine'),
     hint: $('hint'), note: $('note'), join: $('join'), code: $('code'), go: $('go'), err: $('err'),
   };
 
@@ -153,6 +163,7 @@ body.joined #mine.down { color: #10233b; }
   let link = 'verbinden';                       // verbinden | verbunden | verloren
   let host = { seat: null, color: null, lives: 0, alive: false };
   let hostSeen = false;
+  let shownLives = null;
 
   const L = { id: null, ax: 0, ay: 0, x: 0, y: 0 };
   const RZ = { id: null, ax: 0, ay: 0, x: 0, y: 0, lastAim: null };
@@ -168,19 +179,19 @@ body.joined #mine.down { color: #10233b; }
   function randomId() {
     const a = new Uint8Array(9);
     try { crypto.getRandomValues(a); } catch (_) { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); }
-    return 'nsz-pad-' + Array.from(a, (b) => (b % 36).toString(36)).join('');
+    return 'ketten-pad-' + Array.from(a, (b) => (b % 36).toString(36)).join('');
   }
   function loadPadId() {
     try {
-      let id = sessionStorage.getItem('nachspielzeit-pad-id');
-      if (!id) { id = randomId(); sessionStorage.setItem('nachspielzeit-pad-id', id); }
+      let id = sessionStorage.getItem('kettenreaktion-pad-id');
+      if (!id) { id = randomId(); sessionStorage.setItem('kettenreaktion-pad-id', id); }
       return id;
     } catch (_) {
       return randomId();                        // ohne sessionStorage: neue Nummer pro Seite
     }
   }
   function savePadId(id) {
-    try { sessionStorage.setItem('nachspielzeit-pad-id', id); } catch (_) { /* ohne Speicher geht es auch */ }
+    try { sessionStorage.setItem('kettenreaktion-pad-id', id); } catch (_) { /* ohne Speicher geht es auch */ }
   }
   function normalizeCode(s) {
     const t = String(s || '').toUpperCase().replace(/\s+/g, '');
@@ -191,13 +202,14 @@ body.joined #mine.down { color: #10233b; }
   function validHost(d) {
     if (!d || typeof d !== 'object' || d.t !== 'st') return null;
     const seat = d.seat === null ? null : (Number.isInteger(d.seat) && d.seat >= 0 && d.seat <= 3 ? d.seat : undefined);
-    const lives = Number.isFinite(d.lives) ? Math.max(0, Math.min(10, Math.round(d.lives))) : undefined;
+    const lives = Number.isFinite(d.lives) ? Math.max(0, Math.min(UNLIMITED, Math.round(d.lives))) : undefined;
     const color = d.color === null ? null : (typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : undefined);
     if (seat === undefined || lives === undefined || color === undefined || typeof d.alive !== 'boolean') return null;
     return { seat, color, lives, alive: d.alive };
   }
 
   // ----- Anzeige -----
+  // Satzschreibung, ohne Sperrung. Textfarben haben mindestens 4,5:1 zum Hintergrund.
   const LINK_TEXT = { verbinden: 'verbinden', verbunden: 'verbunden', verloren: 'Verbindung verloren' };
   function setLink(s) {
     link = s;
@@ -209,25 +221,40 @@ body.joined #mine.down { color: #10233b; }
     if (h.seat === null) return NIGHT;
     return h.color || COLORS[h.seat] || NIGHT;
   }
+  function renderTanks(n) {
+    el.tanks.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 44 24');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#tank');
+      svg.appendChild(use);
+      el.tanks.appendChild(svg);
+    }
+  }
   function render() {
     const joined = host.seat !== null;
     const bg = colorOf(host);
     document.body.style.setProperty('--c', bg);
     document.body.classList.toggle('joined', joined);
-    const hot = joined ? '#10233b' : '#f3f6ee';
-    document.body.style.color = hot;
-    el.num.textContent = !hostSeen ? '–' : String(host.lives);
-    el.lbl.textContent = !hostSeen ? '' : !joined ? 'Noch nicht dabei' : host.alive ? 'Lampen' : 'Mast dunkel';
-    el.dots.innerHTML = '';
-    if (joined) {
-      for (let i = 0; i < host.lives; i++) el.dots.appendChild(document.createElement('b'));
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', bg);
+
+    const unlimited = host.lives >= UNLIMITED;
+    el.lbl.textContent = !hostSeen ? 'Leben' : !joined ? 'Noch nicht dabei' : host.alive ? 'Leben' : 'Ausgeschieden';
+    el.num.textContent = !hostSeen || !joined ? '–' : unlimited ? '∞' : String(host.lives);
+    if (!hostSeen || !joined || unlimited) {
+      el.tanks.innerHTML = '';
+      el.tanks.setAttribute('aria-label', !hostSeen || !joined ? '' : unlimited ? 'Unbegrenzte Leben' : `${host.lives} Leben`);
+    } else {
+      renderTanks(host.lives);
+      el.tanks.setAttribute('aria-label', `${host.lives} Leben`);
     }
     el.hint.textContent = !hostSeen
       ? (link === 'verbunden' ? 'Warte auf den Bildschirm' : '')
-      : !joined ? 'Rechts tippen zum Beitreten' : (host.alive ? 'Links fahren, rechts zielen und halten zum Schießen' : 'Du bist raus. Zuschauen ist erlaubt.');
+      : !joined ? 'Rechts tippen zum Beitreten'
+      : host.alive ? 'Links fahren, rechts zielen und halten zum Schießen' : 'Du bist raus. Zuschauen ist erlaubt.';
     el.hint.style.display = el.hint.textContent ? '' : 'none';
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', bg);
   }
   function note(text) {
     el.note.textContent = text || '';
@@ -276,7 +303,7 @@ body.joined #mine.down { color: #10233b; }
       try { zone.setPointerCapture(e.pointerId); } catch (_) { /* ok */ }
       placeRing(ring, s.ax, s.ay);
       moveKnob(ring, s);
-      wakeNow();
+      keepAwake();
     });
     zone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== s.id) return;
@@ -324,7 +351,7 @@ body.joined #mine.down { color: #10233b; }
     hostSeen = true;
     const prev = host;
     host = h;
-    if (prev.seat !== null && h.lives < prev.lives) vibrate([120, 60, 120]);
+    if (prev.seat !== null && h.lives < prev.lives && h.lives < UNLIMITED) vibrate([120, 60, 120]);
     if (link !== 'verbunden') setLink('verbunden');
     render();
   }
@@ -338,7 +365,7 @@ body.joined #mine.down { color: #10233b; }
     if (conn) { try { conn.close(); } catch (_) { /* ok */ } conn = null; }
     let c;
     try {
-      c = peer.connect('nachspielzeit-' + code, { reliable: false, serialization: 'json' });
+      c = peer.connect(PEER_PREFIX + code, { reliable: false, serialization: 'json' });
     } catch (_) {
       setLink(connOpened ? 'verloren' : 'verbinden');
       retryLater(2000);
@@ -409,7 +436,7 @@ body.joined #mine.down { color: #10233b; }
       try { conn.send(computeInput()); } catch (_) { /* Verbindung weg, nächste Runde */ }
     }
   }, SEND_MS);
-  // Hält die Verbindung für den Zustand "Verbindung verloren" ehrlich
+  // Keine Rückmeldung vom Bildschirm seit 3 s: Verbindung gilt als verloren
   setInterval(() => {
     if (conn && connOpened && Date.now() - lastHost > HOST_SILENCE_MS) {
       const c = conn;
@@ -429,7 +456,6 @@ body.joined #mine.down { color: #10233b; }
       }
     } catch (_) { /* nicht erlaubt: egal */ }
   }
-  function wakeNow() { keepAwake(); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
 
   // ----- Start -----

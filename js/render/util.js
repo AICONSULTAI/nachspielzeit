@@ -3,14 +3,17 @@ import * as THREE from 'three';
 
 export const W = 26, H = 15, HW = 13, HH = 7.5;
 export const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-export const MAST_X = 14.7;
-export const MAST_Z = [-8.5, -8.5, 9.6, 9.6];
-export const MAST_H = [4.3, 4.3, 3.1, 3.1];           // Höhe der Lampenrahmen-Mitte
 export const PLAYER_COLORS = ['#ffcf33', '#ff4d7d', '#63d2ff', '#b795ff'];
 export const BAND_COLORS = {
-  poller: '#ff6a00', ordner: '#6dff2a', drehkreuz: '#00f5c4', kehrer: '#ff1c14', bande: '#2f5cff',
-  tafel: '#ffffff', werfer: '#ff14d8', nebler: '#d99a4e', kurator: '#8a2bff',
+  bunker: '#ff6a00', spaeher: '#6dff2a', kreuzer: '#00f5c4', ramme: '#ff1c14', querschlaeger: '#2f5cff',
+  schild: '#ffffff', salve: '#ff14d8', nebler: '#d99a4e', koloss: '#8a2bff',
 };
+// Gefahr: Feindgeschosse und Feindkreise, keine Spielerfarbe liegt in der Nähe
+export const DANGER = '#ff2a12';
+// Depots: oben 0/1, unten 2/3; Stellplatz 0 liegt innen, das Tor außen
+export const DEPOT_Z = 9.25, DEPOT_OUT = 13.55;
+export const bayX = (i, k) => CORNERS[i][0] * (1.85 + k * 1.1);
+export const depotZ = i => CORNERS[i][1] * DEPOT_Z;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
