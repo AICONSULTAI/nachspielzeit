@@ -1,375 +1,265 @@
-import test from 'node:test';
+// Regeln des Spiels. Start: node --test tests/sim.test.mjs
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { MISSIONS } from '../docs/js/levels.js';
-import * as S from '../docs/js/sim.js';
-import { botInput, traceShot } from '../docs/js/ai.js';
+import {
+  createGame, startMission, restartMission, step, drainEvents, dropMine, spawnEnemy, W, H, PLAYER_R, MINE_R, BRIEFING, FAILED, CLEARED, MINE_FUSE,
+} from '../docs/js/sim.js';
+import { traceShot, botInput } from '../docs/js/ai.js';
+import { ENEMY, SHELL_SPEED, ROCKET_SPEED, PLAYER_SPEED } from '../docs/js/types.js';
 
-const { W, H, PLAYER_R, SHELL_R } = S;
 const DT = 1 / 60;
-
-// Testfeld: leer, Spieler in den Ecken, ein stummer Platzhaltergegner
-function fixture(edits = []) {
+const field = (...put) => { // put: [Zeichen, Spalte, Zeile]
   const g = Array.from({ length: H }, () => Array(W).fill('.'));
-  g[1][1] = '1'; g[1][W - 2] = '2'; g[H - 2][1] = '3'; g[H - 2][W - 2] = '4';
-  for (const [c, r, ch] of edits) g[r][c] = ch;
-  return { label: 'T', name: 'Test', line: '', act: 0, map: g.map(r => r.join('')) };
-}
-function mk({ n = 1, lives = 3, ff = false, edits = [], missions, start = 0, dummy = true } = {}) {
-  const seats = [0, 1, 2, 3].map(i => i < n ? { bot: false } : null);
-  const m = missions || Array.from({ length: 20 }, () => fixture(edits));
-  const game = S.createGame({ seats, lives, friendlyFire: ff, missions: m, startMission: start, seed: 7 });
-  run(game, 2.6);
-  assert.equal(game.phase, 'play');
-  game.enemies.length = 0;
-  if (dummy) S.spawnEnemy(game, 'dummy', 13.5, 13.5);
-  S.drainEvents(game);
-  return game;
-}
-const inp = (o = {}) => ({ mx: 0, my: 0, aim: null, autoAim: false, fire: false, mine: false, ...o });
-function run(game, seconds, inputs = [null, null, null, null], each) {
-  const ev = [];
-  for (let i = 0, n = Math.round(seconds * 60); i < n; i++) {
-    S.step(game, inputs, DT);
-    ev.push(...S.drainEvents(game));
-    each?.(game);
-  }
-  return ev;
-}
-const count = (ev, type) => ev.filter(e => e.type === type).length;
-const park = (p, x, y) => { p.x = x; p.y = y; p.vx = p.vy = 0; };
+  [['1', 1, 3], ['2', 1, 13], ['3', 1, 6], ['4', 1, 10], ...put].forEach(([ch, c, r]) => { g[r][c] = ch; });
+  return { map: g.map((r) => r.join('')) };
+};
+const FAR = ['B', 20, 15];
+const make = (o = {}) => {
+  const { put = [FAR], seats = [{}], ...rest } = o;
+  const g = createGame({ seats: [0, 1, 2, 3].map((i) => seats[i] || null), missions: [field(...put), field(FAR)], seed: 3, ...rest });
+  g.enemies.forEach((e) => { e.ai = null; });
+  return g;
+};
+const idle = { mx: 0, my: 0, aim: null, autoAim: false, fire: false, mine: false };
+const run = (g, sec, inputs = []) => { const ev = []; for (let i = 0; i < Math.round(sec / DT); i++) { step(g, [0, 1, 2, 3].map((k) => (typeof inputs === 'function' ? inputs(i)[k] : inputs[k]) || idle), DT); ev.push(...drainEvents(g)); } return ev; };
+const play = (g) => { run(g, BRIEFING + DT); assert.equal(g.phase, 'play'); return g; };
+const calm = (g) => { g.enemies.forEach((e) => { e.ai = { cd: 1e9, aimT: 1e9, off: 0, want: 0, solved: null, scan: 0, turnT: 1e9, mineT: 1e9, seen: 0, care: false, checkT: 0 }; }); return g; };
+const shell = (g, x, y, vx, vy, o = {}) => { const b = { id: g.nextId++, x, y, vx, vy, rocket: false, bounces: 1, hops: 0, owner: { kind: 'e', id: -1 }, dead: false, ...o }; g.shells.push(b); return b; };
 
-test('Ball prallt genau einmal ab, Einfallswinkel = Ausfallswinkel', () => {
-  const g = mk();
-  const b = S.fireShell(g, 'p', 0, 8, 2, -Math.PI / 4, 7, 1);
-  const vx = b.vx, vy = b.vy;
-  const ev = run(g, 0.6);
-  assert.equal(count(ev, 'bounce'), 1);
-  assert.ok(Math.abs(b.vx - vx) < 1e-9);
-  assert.ok(Math.abs(b.vy + vy) < 1e-9);
-  const ev2 = run(g, 4);
-  assert.equal(count(ev2, 'shellpop'), 1);
-  assert.equal(g.shells.length, 0);
-});
-
-test('kein Durchtunneln bei Einzelkacheln', () => {
-  for (const speed of [5, 7, 12]) for (let i = 0; i < 40; i++) {
-    const g = mk({ edits: [[10, 7, '#']] });
-    const a = -0.6 + i * 0.03;
-    const tx = 10.5, ty = 7.5;
-    const b = S.fireShell(g, 'p', 0, tx - Math.cos(a) * 4, ty - Math.sin(a) * 4, a, speed, 3);
-    let bounced = false;
-    run(g, 1, undefined, () => {
-      assert.ok(!(b.x > 10 && b.x < 11 && b.y > 7 && b.y < 8), 'Ball in der Wand');
-      if (b.hot) bounced = true;
-    });
-    assert.ok(bounced);
-  }
-});
-
-test('Nahtstellen: flache Wand reflektiert ohne falsche Kanten', () => {
-  const wall = [];
-  for (let c = 4; c < 20; c++) wall.push([c, 8, '#']);
-  for (let i = 0; i < 100; i++) {
-    const g = mk({ edits: wall });
-    const b = S.fireShell(g, 'p', 0, 5 + i * 0.037, 6, 0.5 + (i % 7) * 0.1, 7, 1);
-    const vx = b.vx;
-    run(g, 0.7);
-    assert.ok(b.vy < 0, 'nach oben reflektiert');
-    assert.equal(b.vx, vx, 'kein x-Abpraller an der Naht');
-  }
-});
-
-test('Rohr in der Wand: Ball platzt an der Mündung', () => {
-  const g = mk({ edits: [[6, 5, '#']] });
-  park(g.players[0], 6 - PLAYER_R, 5.5);
-  const ev = run(g, DT, [inp({ aim: 0, fire: true })]);
-  assert.equal(count(ev, 'shellpop'), 1);
-  assert.equal(g.shells.length, 0);
-});
-
-test('höchstens 4 Bälle und Feuerpause', () => {
-  const g = mk();
-  park(g.players[0], 2, 7.5);
-  const ev = run(g, 1.5, [inp({ aim: 0, fire: true })]);
-  assert.equal(count(ev, 'fire'), 4);
-});
-
-test('Wandgleiten ohne Haken an Nahtstellen und Ecken', () => {
-  const wall = [];
-  for (let c = 4; c < 20; c++) wall.push([c, 8, '#']);
-  const g = mk({ edits: wall });
-  const p = g.players[0];
-  park(p, 4.6, 7.4);
-  let last = p.x;
-  run(g, 0.3, [inp({ mx: 1, my: 1 })]);
-  run(g, 3, [inp({ mx: 1, my: 1 })], () => {
-    if (p.x > 19) return;
-    assert.ok(p.y <= 8 - PLAYER_R + 1e-6);
-    assert.ok(p.x - last > 0.03, 'gleitet gleichmäßig: ' + (p.x - last));
-    last = p.x;
+describe('Fahren', () => {
+  test('Panzer dreht erst, dann rollt er mit voller Fahrt', () => {
+    const g = calm(play(make())), p = g.players[0], x = p.x, y = p.y;
+    p.dir = 0;
+    run(g, 0.05, [{ ...idle, my: 1 }]);
+    assert.ok(Math.hypot(p.x - x, p.y - y) < 0.01, 'steht noch, während die Wanne dreht');
+    run(g, 0.95, [{ ...idle, my: 1 }]);
+    assert.ok(p.y - y > PLAYER_SPEED * 0.6 && p.y - y < PLAYER_SPEED);
+    assert.ok(Math.abs(p.x - x) < 0.25);
   });
-  // Ecke: leicht versetzt in eine 1er-Lücke
-  const g2 = mk({ edits: [[10, 6, '#'], [10, 8, '#']] });
-  park(g2.players[0], 8, 7.65);
-  run(g2, 1.2, [inp({ mx: 1 })]);
-  assert.ok(g2.players[0].x > 11, 'rutscht in die Lücke');
-});
-
-test('Beschleunigung: volles Tempo nach etwa 0.08 s; Graben sperrt Raupen, nicht Bälle', () => {
-  const g = mk({ edits: [[8, 7, '~']] });
-  const p = g.players[0];
-  park(p, 6, 7.5);
-  run(g, 5 * DT, [inp({ mx: 1 })]);
-  assert.ok(Math.abs(p.vx - 3.2) < 1e-6);
-  run(g, 2, [inp({ mx: 1 })]);
-  assert.ok(p.x <= 8 - PLAYER_R + 1e-6);
-  const b = S.fireShell(g, 'p', 0, 6, 7.5, 0, 7, 0);
-  run(g, 0.6);
-  assert.ok(b.x > 9.5 && !b.dead);
-});
-
-test('Treffer kostet eine Lampe, Wiedereinstieg, Schutz, Aus und over', () => {
-  const g = mk({ lives: 2 });
-  const p = g.players[0];
-  const hit = () => S.fireShell(g, 'e', 99, p.x + 1, p.y, Math.PI, 7, 0);
-  hit();
-  let ev = run(g, 0.3);
-  assert.equal(p.lives, 1); assert.equal(p.alive, false); assert.equal(count(ev, 'lifelost'), 1);
-  ev = run(g, 2.5);
-  assert.equal(count(ev, 'respawn'), 1); assert.ok(p.alive && p.protectT > 0);
-  hit(); run(g, 0.3);
-  assert.equal(p.lives, 1, 'geschützt');
-  run(g, 2); hit();
-  ev = run(g, 0.3);
-  assert.equal(p.out, true); assert.equal(count(ev, 'playerout'), 1); assert.equal(count(ev, 'over'), 1);
-  assert.equal(g.phase, 'over');
-  assert.equal(run(g, 1).length, 0);
-  assert.doesNotThrow(() => botInput(g, 0, DT));
-});
-
-test('unendliche Lampen', () => {
-  const g = mk({ lives: Infinity });
-  const p = g.players[0];
-  for (let i = 0; i < 5; i++) {
-    run(g, 4.6);
-    S.fireShell(g, 'e', 99, p.x + 1, p.y, Math.PI, 7, 0);
-    const ev = run(g, 0.3);
-    assert.equal(ev.find(e => e.type === 'lifelost').left, Infinity);
-  }
-  assert.equal(p.out, false); assert.equal(p.deaths, 5);
-});
-
-test('Ersatzlampe nach Mission 5, auch für Ausgeschiedene, höchstens Startwert', () => {
-  const g = mk({ n: 3, lives: 2, start: 4, dummy: false });
-  const [a, b, c] = g.players;
-  a.lives = 0; a.out = true; a.alive = false; b.lives = 1;
-  S.step(g, [null, null, null, null], DT);
-  const ev = S.drainEvents(g);
-  assert.equal(count(ev, 'missionclear'), 1); assert.equal(count(ev, 'lifegain'), 2);
-  assert.deepEqual([a.lives, b.lives, c.lives], [1, 2, 2]);
-  run(g, 2.4);
-  assert.equal(g.missionIndex, 5); assert.equal(g.phase, 'briefing');
-  assert.ok(a.alive && !a.out);
-  assert.ok(Math.abs(a.x - a.startX) < 1e-9);
-});
-
-test('letzter Gegner und letzter Spieler gleichzeitig: cleared nur mit Restlampe; Finale', () => {
-  const g = mk({ start: 19, dummy: false, lives: 1 });
-  run(g, DT);
-  assert.equal(g.phase, 'cleared');
-  const ev = run(g, 2.4);
-  assert.equal(g.phase, 'finale'); assert.equal(count(ev, 'finale'), 1);
-  const h = mk({ lives: 2, dummy: false });
-  S.fireShell(h, 'e', 99, h.players[0].x + 0.5, h.players[0].y, Math.PI, 7, 0);
-  run(h, DT);
-  assert.equal(h.phase, 'cleared'); assert.equal(h.players[0].lives, 1);
-});
-
-test('Teambeschuss aus/an und eigener Abpraller', () => {
-  for (const ff of [false, true]) {
-    const g = mk({ n: 2, ff });
-    const q = g.players[1];
-    park(q, 8, 5);
-    S.fireShell(g, 'p', 0, 6, 5, 0, 7, 1);
-    run(g, 0.5);
-    assert.equal(q.alive, !ff);
-  }
-  const g = mk();
-  park(g.players[0], 3, 7);
-  S.fireShell(g, 'p', 0, 2.4, 7, Math.PI, 7, 1);
-  run(g, 1);
-  assert.equal(g.players[0].alive, false);
-});
-
-test('Mine: Kette, Kisten, Zählung', () => {
-  const g = mk({ edits: [[11, 6, 'X'], [11, 8, '#']] });
-  const p = g.players[0];
-  park(p, 10.5, 6.5);
-  run(g, DT, [inp({ mine: true })]);
-  run(g, DT, [inp({ mine: false })]);
-  park(p, 12, 7.5);
-  run(g, DT, [inp({ mine: true })]);
-  assert.equal(g.mines.length, 2); assert.equal(p.minesLeft, 0);
-  park(p, 20, 3);
-  run(g, 1);
-  S.fireShell(g, 'p', 0, 8, 6.5, 0, 7, 0);
-  const ev = run(g, 1);
-  assert.equal(count(ev, 'explode'), 2);
-  assert.equal(count(ev, 'cratebreak'), 1);
-  assert.equal(S.tileAt(g, 11, 6), 0); assert.equal(S.tileAt(g, 11, 8), 1);
-  assert.equal(p.minesLeft, 2);
-});
-
-test('Tafel: Schild vorn, verwundbar hinten', () => {
-  for (const front of [true, false]) {
-    const g = mk();
-    const t = S.spawnEnemy(g, 'schild', 12, 7);
-    g.players[0].alive = false; g.players[0].respawnT = 99;
-    t.dir = front ? Math.PI : 0;
-    S.fireShell(g, 'p', 0, 10, 7, 0, 7, 0);
-    const ev = run(g, 0.4);
-    assert.equal(t.alive, front);
-    assert.equal(count(ev, 'shield'), front ? 1 : 0);
-  }
-});
-
-test('Poller unten unverwundbar, Ball rollt drüber', () => {
-  const g = mk();
-  const e = S.spawnEnemy(g, 'bunker', 12, 7);
-  g.players[0].alive = false; g.players[0].respawnT = 99;
-  e.up = 0; e.ai = null;
-  g.phaseT = 0;
-  S.step(g, [], DT);
-  e.ai.t = 3; e.up = 0;
-  const b = S.fireShell(g, 'p', 0, 10.5, 7, 0, 7, 0);
-  run(g, 0.4);
-  assert.ok(e.alive && !b.dead);
-  e.ai.t = 0.5; e.up = 1;
-  S.fireShell(g, 'p', 0, 10.5, 7, 0, 7, 0);
-  run(g, 0.4);
-  assert.equal(e.alive, false);
-});
-
-test('Kehrer: alert, Sturm, benommen', () => {
-  const g = mk({ edits: [[20, 7, '#']] });
-  const p = g.players[0];
-  park(p, 14, 7.5);
-  const k = S.spawnEnemy(g, 'ramme', 8, 7.5);
-  g.phaseT = 2;
-  k.ai = null; S.step(g, [], DT); k.ai.cd = 0; S.drainEvents(g);
-  const ev = run(g, 0.1);
-  assert.equal(count(ev, 'alert'), 1);
-  park(p, 14, 7.5);
-  run(g, 0.4);
-  park(p, 14, 3);
-  run(g, 0.2);
-  assert.ok(k.charging);
-  let stunned = false;
-  run(g, 2.2, undefined, () => { stunned ||= k.stunned > 0; });
-  assert.ok(stunned && !k.charging);
-});
-
-test('Koloss: Schildplatten, Lücken, Mine, zwei Beschwörungen', () => {
-  const g = mk();
-  g.enemies.length = 0;
-  const boss = S.spawnEnemy(g, 'koloss', 13, 7.5);
-  assert.equal(boss.hp, 14);
-  g.players[0].alive = false; g.players[0].respawnT = 1e9;
-  const shootAt = (angle) => {
-    g.shells.length = 0;
-    boss.ai = null;
-    boss.panels = [0, 2 * Math.PI / 3, 4 * Math.PI / 3];
-    S.fireShell(g, 'p', 0, boss.x + Math.cos(angle) * 1.6, boss.y + Math.sin(angle) * 1.6, angle + Math.PI, 7, 0);
-    return run(g, 5 * DT);
-  };
-  assert.equal(count(shootAt(0), 'shield'), 1); assert.equal(boss.hp, 14);
-  assert.equal(count(shootAt(Math.PI / 3), 'bosshit'), 1); assert.equal(boss.hp, 13);
-  const mine = S.dropMine(g, 'p', 0, boss.x + 2, boss.y);
-  mine.fuse = DT; run(g, 2 * DT);
-  assert.equal(boss.hp, 11);
-  const phases = [];
-  for (let i = 0; i < 11; i++) {
-    g.enemies.forEach(e => { if (e !== boss) { e.x = 24; e.y = 13; e.stunned = 9; } });
-    phases.push(...shootAt(Math.PI / 3).filter(e => e.type === 'bossphase').map(e => e.phase));
-  }
-  assert.deepEqual(phases, [1, 2]);
-  assert.equal(boss.alive, false);
-  assert.equal(g.enemies.filter(e => e.type === 'spaeher').length, 4);
-});
-
-test('kein Schuss in den ersten 1.5 s; Vorlauf; Kleinbuchstaben ab 3 Spielern', () => {
-  const edits = [[10, 3, 'O'], [15, 10, 'd'], [12, 7, 'W']];
-  for (const n of [1, 3]) {
-    const m = [fixture(edits)];
-    const g = S.createGame({ seats: [0, 1, 2, 3].map(i => i < n ? {} : null), lives: 9, missions: m });
-    assert.equal(g.enemies.length, n >= 3 ? 3 : 2);
-    run(g, 2.6);
-    assert.equal(count(run(g, 1.45), 'fire'), 0);
-  }
-});
-
-test('determiniert mit Seed; Bot trifft sich nicht selbst', () => {
-  const play = () => {
-    const g = S.createGame({ seats: [{ bot: true }, { bot: true }, null, null], lives: 5, seed: 42 });
-    for (let i = 0; i < 1200; i++) { S.step(g, [botInput(g, 0, DT), botInput(g, 1, DT)], DT); S.drainEvents(g); }
-    return JSON.stringify([g.players, g.enemies.map(e => [e.x, e.y, e.alive]), g.shells]);
-  };
-  assert.equal(play(), play());
-  const g = mk();
-  park(g.players[0], 3, 7);
-  assert.equal(traceShot(g, g.players[0], Math.PI, 7, 1, 0).kind, 'self');
-});
-
-function checkState(g) {
-  const walls = (o, r, what) => {
-    assert.ok(Number.isFinite(o.x) && Number.isFinite(o.y), 'NaN ' + what);
-    assert.ok(!S.blockedForVehicle(g.tiles, o.x, o.y, r - 0.08), `${what} in der Wand (${o.x.toFixed(2)},${o.y.toFixed(2)}) Mission ${g.missionIndex}`);
-  };
-  for (const p of g.players) if (p?.alive) { walls(p, PLAYER_R, 'Spieler'); assert.ok(Number.isFinite(p.aim + p.dir)); }
-  for (const e of g.enemies) if (e.alive) { walls(e, e.r, e.type); assert.ok(Number.isFinite(e.aim + e.dir)); }
-  for (const b of g.shells) {
-    assert.ok(Number.isFinite(b.x + b.y + b.vx + b.vy));
-    const t = S.tileAt(g, Math.floor(b.x), Math.floor(b.y));
-    assert.ok(t === 0 || t === 3, 'Ball in der Wand');
-  }
-}
-
-function soak(n, lives, seed, start = 0, seconds = 180) {
-  const g = S.createGame({ seats: [0, 1, 2, 3].map(i => i < n ? { bot: true } : null), lives, seed, startMission: start });
-  const inputs = [null, null, null, null], clears = [];
-  let t = 0, stepTime = 0, maxStep = 0, deaths = 0, steps = 0;
-  for (let i = 0; i < seconds * 60 && g.phase !== 'over' && g.phase !== 'finale'; i++) {
-    for (let k = 0; k < n; k++) inputs[k] = botInput(g, k, DT);
-    const a = performance.now();
-    S.step(g, inputs, DT);
-    const d = performance.now() - a;
-    stepTime += d; steps++; if (i > 600) maxStep = Math.max(maxStep, d);
-    if (g.phase === 'play') t += DT;
-    for (const ev of S.drainEvents(g)) {
-      if (ev.type === 'missionclear') { clears.push(`${g.missions[ev.index].label}:${t.toFixed(1)}s`); t = 0; }
-      if (ev.type === 'kill' && ev.kind === 'p') deaths++;
+  test('rückwärts geht ohne Drehen', () => {
+    const g = calm(play(make())), p = g.players[0];
+    p.x = 8; p.dir = 0;
+    run(g, 0.5, [{ ...idle, mx: -1 }]);
+    assert.ok(p.x < 8 - 1.2);
+    assert.ok(Math.abs(p.dir) < 0.01);
+  });
+  test('Klötze und Löcher halten Panzer auf', () => {
+    for (const ch of ['#', 'H', 'x', 'o']) {
+      const g = calm(play(make({ put: [FAR, [ch, 4, 3]] }))), p = g.players[0];
+      run(g, 2, [{ ...idle, mx: 1 }]);
+      assert.ok(p.x <= 4 - PLAYER_R + 1e-6, ch);
     }
-    checkState(g);
-  }
-  const rest = g.enemies.filter(e => e.alive).map(e => `${e.type}(${e.x.toFixed(1)},${e.y.toFixed(1)})`).join(' ');
-  console.log(`  ${n} Bots, ab Mission ${start + 1}: ${clears.length} geschafft [${clears.join(' ')}], Tode ${deaths}, Phase ${g.phase} ${g.missionIndex + 1} (${t.toFixed(0)}s; ${rest}), step ${(stepTime / steps).toFixed(3)} ms (max ${maxStep.toFixed(1)})`);
-  return { clears, avg: stepTime / steps };
-}
-
-test('Soak: 4 Bots, 3 Minuten', () => {
-  const r = soak(4, Infinity, 1);
-  assert.ok(r.clears.length >= 4);
-  assert.ok(r.avg < 1);
-  for (const seed of [2, 3]) assert.ok(soak(4, 10, seed).clears.length >= 2);
-  soak(1, Infinity, 4);
+  });
 });
 
-test('Soak: jede Mission läuft stabil und ist für 4 Bots schaffbar', () => {
-  const failed = [];
-  for (let m = 0; m < MISSIONS.length; m++) {
-    const r = soak(4, Infinity, 5 + m, m, 60);
-    if (!r.clears.length) failed.push(m + 1);
+describe('Schießen', () => {
+  test('höchstens fünf Geschosse in der Luft', () => {
+    const g = calm(play(make())), p = g.players[0];
+    p.x = 2; p.y = 8.5;
+    let most = 0;
+    run(g, 3, () => { most = Math.max(most, g.shells.length); return [{ ...idle, aim: 0, fire: true }]; });
+    assert.equal(most, 5);
+  });
+  test('schnelles Tippen schießt schneller als Festhalten', () => {
+    const shots = (f) => { const g = calm(play(make())); g.players[0].y = 8.5; return run(g, 0.7, (i) => [{ ...idle, aim: 0, fire: f(i) }]).filter((e) => e.type === 'fire').length; };
+    assert.ok(shots((i) => i % 6 < 3) > shots(() => true));
+  });
+  test('ein Abpraller, der zweite zerplatzt', () => {
+    const g = calm(play(make()));
+    shell(g, 20, 8, SHELL_SPEED, 0);
+    const ev = run(g, 6);
+    assert.equal(ev.filter((e) => e.type === 'bounce').length, 1);
+    assert.equal(ev.filter((e) => e.type === 'shellpop').length, 1);
+    assert.equal(g.shells.length, 0);
+  });
+  test('Geschosse fliegen über Löcher, nicht durch Holz oder Kork', () => {
+    for (const [ch, through] of [['o', true], ['#', false], ['H', false], ['x', false]]) {
+      const g = calm(play(make({ put: [FAR, [ch, 10, 8]] })));
+      const b = shell(g, 8.5, 8.5, SHELL_SPEED, 0);
+      run(g, 1);
+      assert.equal(b.x > 11, through, ch);
+    }
+  });
+  test('Geschosse löschen sich gegenseitig', () => {
+    const g = calm(play(make()));
+    shell(g, 8, 8, SHELL_SPEED, 0); shell(g, 12, 8, -SHELL_SPEED, 0, { owner: { kind: 'p', id: 0 } });
+    run(g, 1);
+    assert.equal(g.shells.length, 0);
+  });
+  test('der eigene Abpraller trifft einen selbst', () => {
+    const g = calm(play(make({ put: [FAR, ['#', 4, 3]] })));
+    const ev = run(g, 2, (i) => [{ ...idle, aim: 0, fire: i === 1 }]);
+    assert.deepEqual(ev.find((e) => e.type === 'kill')?.by, { kind: 'p', id: 0 });
+  });
+  test('Treffer untereinander nur, wenn eingeschaltet', () => {
+    for (const ff of [true, false]) {
+      const g = calm(play(make({ seats: [{}, {}], friendlyFire: ff })));
+      g.players[0].x = 5; g.players[0].y = 8.5; g.players[1].x = 8; g.players[1].y = 8.5;
+      run(g, 0.7, [{ ...idle, aim: 0, fire: true }]);
+      assert.equal(g.players[1].alive, !ff);
+    }
+  });
+  test('Feinde treffen sich gegenseitig, das zählt für die Summe, aber für keinen Spieler', () => {
+    const g = calm(play(make({ put: [FAR, ['B', 12, 8]] })));
+    shell(g, 9, 8.5, SHELL_SPEED, 0, { owner: { kind: 'e', id: g.enemies[1].id } });
+    run(g, 1);
+    assert.deepEqual(g.tally, { braun: 1 });
+    assert.equal(g.players[0].kills, 0);
+  });
+});
+
+describe('Minen', () => {
+  test('gehen nach zehn Sekunden hoch, sprengen Kork und treffen auch den Leger', () => {
+    const g = calm(play(make({ put: [FAR, ['x', 9, 9], ['#', 9, 7]] })));
+    g.players[0].x = 8; g.players[0].y = 8.5;
+    dropMine(g, 'p', 0, 8, 8.5);
+    let ev = run(g, MINE_FUSE - 0.2);
+    assert.ok(!ev.some((e) => e.type === 'explode'));
+    ev = run(g, 0.3);
+    assert.ok(ev.some((e) => e.type === 'explode' && e.r === MINE_R));
+    assert.equal(g.tiles[9 * W + 9], 0);
+    assert.equal(g.tiles[7 * W + 9], 1);
+    assert.equal(g.players[0].alive, false);
+  });
+  test('höchstens zwei auf einmal, ein Knopfdruck legt eine', () => {
+    const g = calm(play(make()));
+    run(g, 1, [{ ...idle, mine: true }]);
+    assert.equal(g.mines.length, 1);
+    run(g, 0.6, (i) => [{ ...idle, mine: i % 10 < 5 }]);
+    assert.equal(g.mines.length, 2);
+  });
+  test('ein Feind in der Nähe zündet sofort, der Leger nicht', () => {
+    const g = calm(play(make({ put: [FAR, ['B', 14, 8]] })));
+    dropMine(g, 'p', 0, 13.5, 8.5); dropMine(g, 'p', 0, g.players[0].x, g.players[0].y);
+    run(g, 1.5);
+    assert.equal(g.enemies.find((e) => Math.round(e.x) !== 21).alive, false);
+    assert.equal(g.mines.length, 1);
+    assert.equal(g.players[0].alive, true);
+  });
+  test('ein Schuss zündet sie, Minen zünden einander', () => {
+    const g = calm(play(make()));
+    dropMine(g, 'p', 0, 10, 8); dropMine(g, 'p', 0, 11.5, 8);
+    shell(g, 6, 8, SHELL_SPEED, 0);
+    assert.equal(run(g, 1.5).filter((e) => e.type === 'explode').length, 2);
+  });
+});
+
+describe('Leben und Ablauf', () => {
+  const kill = (g, i) => { const p = g.players[i]; shell(g, p.x + 0.5, p.y, -1, 0); };
+  test('wer getroffen ist, wartet; erst wenn alle weg sind, kostet es ein Leben', () => {
+    const g = calm(play(make({ seats: [{}, {}], lives: 3 })));
+    kill(g, 0); run(g, 5);
+    assert.equal(g.players[0].alive, false);
+    assert.equal(g.lives, 3);
+    kill(g, 1);
+    const ev = run(g, 0.1);
+    assert.deepEqual(ev.find((e) => e.type === 'missionfail'), { type: 'missionfail', index: 0, left: 2 });
+  });
+  test('beim neuen Versuch bleiben zerstörte Feinde weg, Kork steht wieder', () => {
+    const g = calm(play(make({ put: [FAR, ['A', 12, 8], ['x', 9, 9]] })));
+    g.enemies.forEach((e) => { if (e.type === 'grau') shell(g, e.x - 0.5, e.y, 1, 0, { owner: { kind: 'p', id: 0 } }); });
+    g.tiles[9 * W + 9] = 0;
+    run(g, 0.1); kill(g, 0); run(g, FAILED + 0.2);
+    assert.equal(g.phase, 'briefing'); assert.equal(g.retry, true);
+    assert.deepEqual(g.enemies.map((e) => e.type), ['braun']);
+    assert.equal(g.tiles[9 * W + 9], 2);
+    assert.equal(g.players[0].alive, true);
+    assert.equal(g.players[0].kills, 1);
+  });
+  test('letztes Leben weg: Schluss; endlos: nie', () => {
+    const g = calm(play(make({ lives: 1 })));
+    kill(g, 0); assert.ok(run(g, 0.1).some((e) => e.type === 'over')); assert.equal(g.phase, 'over');
+    const h = calm(play(make({ lives: Infinity })));
+    kill(h, 0); run(h, 0.1); assert.equal(h.phase, 'failed'); assert.equal(h.lives, Infinity);
+  });
+  test('alle Feinde weg: nächster Einsatz, alle wieder dabei; nach dem letzten das Finale', () => {
+    const g = calm(play(make({ seats: [{}, {}] })));
+    kill(g, 0); run(g, 0.1);
+    const e = g.enemies[0]; shell(g, e.x - 0.5, e.y, 1, 0, { owner: { kind: 'p', id: 1 } });
+    assert.ok(run(g, 0.1).some((x) => x.type === 'missionclear'));
+    run(g, CLEARED + 0.1);
+    assert.equal(g.missionIndex, 1); assert.equal(g.players[0].alive, true); assert.equal(g.retry, false);
+    calm(play(g)); shell(g, g.enemies[0].x - 0.5, g.enemies[0].y, 1, 0); run(g, CLEARED + 0.3);
+    assert.equal(g.phase, 'finale');
+  });
+  test('nach jedem fünften Einsatz ein Leben mehr', () => {
+    const missions = Array.from({ length: 10 }, () => field(FAR));
+    const g = make({ missions, startMission: 4, lives: 2 }); calm(play(g));
+    shell(g, g.enemies[0].x - 0.5, g.enemies[0].y, 1, 0);
+    assert.ok(run(g, 0.1).some((e) => e.type === 'lifegain' && e.left === 3));
+  });
+  test('Neustart stellt Leben und Abschüsse vom Beginn des Einsatzes her', () => {
+    const g = calm(play(make({ lives: 3 })));
+    kill(g, 0); run(g, FAILED + 0.2);
+    g.players[0].kills = 4; g.tally.grau = 4;
+    restartMission(g);
+    assert.equal(g.lives, 3); assert.equal(g.players[0].kills, 0); assert.deepEqual(g.tally, {}); assert.equal(g.retry, false);
+  });
+  test('Verstärkung nur ab drei Spielern', () => {
+    const put = [FAR, ['b', 15, 5]];
+    assert.equal(make({ put, seats: [{}, {}] }).enemies.length, 1);
+    assert.equal(make({ put, seats: [{}, {}, { bot: true }] }).enemies.length, 2);
+  });
+  test('in der Ansage steht alles, zielen geht', () => {
+    const g = make(); const x = g.players[0].x;
+    run(g, 1, [{ ...idle, mx: 1, aim: 1.2, fire: true }]);
+    assert.equal(g.players[0].x, x); assert.equal(g.players[0].aim, 1.2); assert.equal(g.shells.length, 0);
+  });
+});
+
+describe('Feindpanzer', () => {
+  const sees = (type, sec = 25) => { // offenes Feld, Spieler unsterblich genug: nach jedem Treffer wiederbelebt
+    const g = play(make({ put: [[ENEMY[type].char, 14, 8]], seed: 9 }));
+    const p = g.players[0]; const out = { shells: 0, mines: 0, moved: 0, rocket: false, fired: 0, hidden: false };
+    const e = g.enemies[0]; let ox = e.x, oy = e.y;
+    for (let i = 0; i < sec / DT && e.alive; i++) {
+      p.x = 7 + Math.sin(i / 90) * 2; p.y = 8.5 + Math.cos(i / 70) * 4; p.alive = true;
+      step(g, [idle], DT);
+      if (g.phase !== 'play') { g.phase = 'play'; g.lives = 3; }
+      for (const ev of drainEvents(g)) if (ev.type === 'fire') { out.fired++; out.rocket ||= ev.rocket; }
+      out.shells = Math.max(out.shells, g.shells.length); out.mines = Math.max(out.mines, g.mines.length);
+      out.moved += Math.hypot(e.x - ox, e.y - oy); ox = e.x; oy = e.y; out.hidden ||= e.hidden;
+      out.fast = Math.max(out.fast || 0, Math.hypot(e.vx, e.vy));
+    }
+    return out;
+  };
+  for (const [type, t] of Object.entries(ENEMY)) {
+    test(type, () => {
+      const o = sees(type);
+      assert.ok(o.fired > 0, 'schießt');
+      assert.ok(o.shells <= t.shells, 'Geschosse');
+      assert.ok(o.mines <= t.mines, 'Minen');
+      assert.equal(o.rocket, t.rocket);
+      assert.equal(o.hidden, type === 'weiss');
+      if (t.speed) { assert.ok(o.moved > 3, 'fährt'); assert.ok(o.fast <= t.speed + 1e-6, 'Tempo'); } else assert.equal(o.moved, 0);
+      if (type === 'gelb') assert.ok(o.mines >= 2, 'legt fleißig Minen');
+    });
   }
-  console.log('  nicht in 60 s geschafft:', failed.join(',') || '-');
-  assert.ok(failed.length <= 6, 'zu viele Missionen ungelöst: ' + failed);
+  test('Grün trifft über zwei Banden um die Ecke', () => {
+    const wall = Array.from({ length: 13 }, (_, r) => ['#', 10, r + 2]);
+    const g = play(make({ put: [['G', 17, 8], ...wall] }));
+    let hit = false;
+    for (let i = 0; i < 40 / DT && !hit; i++) { step(g, [idle], DT); hit = drainEvents(g).some((e) => e.type === 'kill' && e.kind === 'p'); }
+    assert.ok(hit);
+  });
+  test('Raketen sind schneller', () => assert.ok(ROCKET_SPEED > SHELL_SPEED * 1.6));
+  test('Schussbahn erkennt eigene Leute im Weg', () => {
+    const g = calm(play(make({ put: [['A', 16, 8], ['A', 12, 8]] }))), p = g.players[0];
+    p.x = 6; p.y = 8.5;
+    assert.equal(traceShot(g, 'e', g.enemies.find((e) => e.x > 15), Math.PI, false, 1).kind, 'e');
+  });
+});
+
+test('gleicher Seed, gleicher Verlauf', () => {
+  const go = () => {
+    const g = createGame({ seats: [{ bot: true }, { bot: true }, null, null], startMission: 7, seed: 42 });
+    for (let i = 0; i < 1500; i++) { step(g, g.players.map((p, k) => p && botInput(g, k, DT)), DT); drainEvents(g); }
+    return JSON.stringify([g.players, g.enemies.map((e) => [e.x, e.y, e.alive]), g.shells]);
+  };
+  assert.equal(go(), go());
+});
+test('startMission räumt auf', () => {
+  const g = calm(play(make())); dropMine(g, 'p', 0, 4, 4); shell(g, 5, 5, 1, 0); spawnEnemy(g, 'rosa', 10, 10);
+  startMission(g, 1);
+  assert.equal(g.mines.length + g.shells.length, 0); assert.equal(g.enemies.length, 1);
 });

@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import {
   parseJoinHash, encodeSnapshot, decodeSnapshot, encodeMission, decodeMission, encodeEvents, decodeEvents,
   encodeLobby, decodeLobby, validateClientCommand, createReplica, applyTiles, createSnapshotBuffer, createClock,
-  lerpAngle, ENEMY_TYPES, EXTRAPOLATE_MS, INTERP_MS,
+  lerpAngle, EXTRAPOLATE_MS, INTERP_MS,
 } from '../docs/js/net.js';
 import { createRateLimiter, validatePadMessage } from '../docs/js/remote.js';
-import { createGame, step, drainEvents, spawnEnemy, dropMine, fireShell, W, H } from '../docs/js/sim.js';
+import { createGame, step, drainEvents, spawnEnemy, dropMine, W, H } from '../docs/js/sim.js';
 import { botInput } from '../docs/js/ai.js';
 import { MISSIONS } from '../docs/js/levels.js';
+import { ENEMY_TYPES } from '../docs/js/types.js';
 
 const wire = (m) => JSON.parse(JSON.stringify(m));
 const near = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠ ${b}`);
@@ -27,12 +28,12 @@ function running(seconds = 6, mission = 7) {
 }
 function withEverything() {
   const { game, events } = running();
-  ENEMY_TYPES.forEach((t, i) => spawnEnemy(game, t, 3 + i * 2, 7.5));
+  ENEMY_TYPES.forEach((t, i) => spawnEnemy(game, t, 3 + i * 2, 8.5));
   game.enemies.at(-2).alive = false;
-  fireShell(game, 'p', 1, 5.123456, 6, 0.3, 7, 1);
-  fireShell(game, 'e', 2, 9, 6, 2, 5.5, 1);
+  game.shells.push({ id: 900, x: 5.123456, y: 6, vx: 5, vy: 1, rocket: false, owner: { kind: 'p', id: 1 } });
+  game.shells.push({ id: 901, x: 9, y: 6, vx: -10, vy: 2, rocket: true, owner: { kind: 'e', id: 2 } });
   dropMine(game, 'p', 0, 4, 4);
-  game.smokes.push({ id: 999, x: 10, y: 5, r: 3, t: 1.25, life: 6 });
+  game.tally = { braun: 3, schwarz: 1 };
   return { game, events };
 }
 
@@ -46,11 +47,11 @@ describe('Spielstand hin und zurück', () => {
     assert.equal(r.missionIndex, game.missionIndex);
     assert.equal(r.phase, game.phase);
     assert.equal(r.settings.lives, Infinity);
+    assert.equal(r.lives, Infinity);
+    assert.deepEqual(r.tally, { braun: 3, schwarz: 1 });
     assert.deepEqual(Array.from(r.tiles), Array.from(game.tiles));
     for (const [i, p] of game.players.entries()) {
       const q = r.players[i];
-      assert.equal(q.lives, Infinity);
-      assert.equal(q.maxLives, Infinity);
       assert.equal(q.alive, p.alive);
       assert.equal(q.minesLeft, p.minesLeft);
       assert.equal(q.kills, p.kills);
@@ -63,13 +64,12 @@ describe('Spielstand hin und zurück', () => {
       assert.equal(q.id, e.id);
       assert.equal(q.alive, e.alive);
       if (!e.alive) continue;
-      near(q.x, e.x); assert.equal(q.hp, e.hp); assert.equal(q.r, e.r);
-      if (e.type === 'koloss') assert.equal(q.panels.length, 3);
+      near(q.x, e.x); near(q.y, e.y);
     }
     assert.equal(r.shells.length, game.shells.length);
     assert.deepEqual(r.shells.at(-1).owner, { kind: 'e', id: 2 });
+    assert.deepEqual(r.shells.slice(-2).map((b) => b.rocket), [false, true]);
     assert.equal(r.mines.length, game.mines.length);
-    assert.equal(r.smokes.at(-1).id, 999);
   });
   test('geänderte Kacheln kommen an, die Fläche bleibt dasselbe Array', () => {
     const { game } = running(1, 0);
@@ -89,14 +89,14 @@ describe('Spielstand hin und zurück', () => {
   });
   test('Ereignisse, auch mit unendlichen Leben', () => {
     const { events } = running(12, 3);
-    events.push({ type: 'lifelost', player: 2, left: Infinity }, { type: 'kill', kind: 'p', id: 2, enemyType: null, x: 1, y: 2, by: { kind: 'e', id: 7 } });
-    const d = decodeEvents(wire(encodeEvents(events, { gen: 1, at: 5, cleared: { kills: [[0, 3]], spare: true } })));
+    events.push({ type: 'missionfail', index: 3, left: Infinity }, { type: 'kill', kind: 'p', id: 2, enemyType: null, x: 1, y: 2, by: { kind: 'e', id: 7 } });
+    const d = decodeEvents(wire(encodeEvents(events, { gen: 1, at: 5, cleared: { kills: [[0, 3]], bonus: true } })));
     assert.equal(d.events.length, Math.min(200, events.length));
     assert.deepEqual(d.events.map((e) => e.type), events.slice(0, 200).map((e) => e.type));
     const lost = decodeEvents(wire(encodeEvents(events.slice(-2), {}))).events;
     assert.equal(lost[0].left, Infinity);
     assert.deepEqual(lost[1].by, { kind: 'e', id: 7 });
-    assert.deepEqual(d.cleared, { kills: [[0, 3]], spare: true });
+    assert.deepEqual(d.cleared, { kills: [[0, 3]], bonus: true });
   });
   test('Aufstellung', () => {
     const l = decodeLobby(wire(encodeLobby({
@@ -111,7 +111,7 @@ describe('Spielstand hin und zurück', () => {
 });
 
 describe('Müll wird abgewiesen', () => {
-  const junk = [null, undefined, 1, 'x', [], {}, { t: 's' }, { t: 'mission', tiles: 'x'.repeat(390) }, { t: 'ev', l: 1 }, { t: 'lobby' }];
+  const junk = [null, undefined, 1, 'x', [], {}, { t: 's' }, { t: 'mission', tiles: 'x'.repeat(W * H) }, { t: 'ev', l: 1 }, { t: 'lobby' }];
   test('Decoder liefern null statt zu werfen', () => {
     for (const j of junk) {
       for (const f of [decodeSnapshot, decodeMission, decodeEvents, decodeLobby, validateClientCommand]) assert.equal(f(j), null);
@@ -119,18 +119,19 @@ describe('Müll wird abgewiesen', () => {
   });
   test('Werte werden begrenzt, Fremdes fällt weg, kein Text rutscht durch', () => {
     const s = decodeSnapshot({
-      t: 's', n: 1, g: 1, at: 1, m: 1e9, ph: 1, pt: NaN, tm: -5, p: [[1e9, -1e9, 'a', {}, 0, 0, 1, '<b>', 500], 'x', null, null],
-      e: [[1, 99], ['<img>', 0], [2, 1, 1e99], null], b: Array.from({ length: 5000 }, (_, i) => [i, 1, 1, 0, 0, 0, 0]), mn: 'x', sm: {},
+      t: 's', n: 1, g: 1, at: 1, m: 1e9, ph: 1, pt: NaN, tm: -5, l: 500, k: [-3, 'x', 7], p: [[1e9, -1e9, 'a', {}, 0, 0, 1, '<b>', 500], 'x', null, null],
+      e: [[1, 99], ['<img>', 0], [2, 1, 1e99], null], b: Array.from({ length: 5000 }, (_, i) => [i, 1, 1, 0, 0, 0, 0]), mn: 'x',
     });
     assert.equal(s.players[0].x, W);
     assert.equal(s.players[0].y, 0);
-    assert.equal(s.players[0].lives, 0);
-    assert.equal(s.players[0].maxLives, 99);
+    assert.equal(s.players[0].alive, true);
+    assert.equal(s.lives, 99);
+    assert.deepEqual(s.tally, { tuerkis: 7 });
     assert.equal(s.enemies.length, 1);
     assert.ok(s.shells.length <= 96);
     assert.deepEqual(s.mines, []);
-    const e = decodeEvents({ t: 'ev', g: 1, at: 1, l: [{ type: '__proto__' }, { type: 'toString' }, { type: 'cratebreak', c: 1e9, r: -4, evil: 1 }] });
-    assert.deepEqual(e.events, [{ type: 'cratebreak', c: W - 1, r: 0 }]);
+    const e = decodeEvents({ t: 'ev', g: 1, at: 1, l: [{ type: '__proto__' }, { type: 'toString' }, { type: 'corkbreak', c: 1e9, r: -4, evil: 1 }] });
+    assert.deepEqual(e.events, [{ type: 'corkbreak', c: W - 1, r: 0 }]);
     const l = decodeLobby({ t: 'lobby', seats: [{ device: '<script>' }, { device: '__proto__' }, { device: 'phone1', view: 'x' }], screen: 'evil', seat: 77 });
     assert.equal(l.seats[0], null);
     assert.equal(l.seats[1], null);
@@ -202,7 +203,7 @@ describe('Folgenummern und Interpolation', () => {
     b.sample(5000, r);
     near(r.players[0].x, 5 + 3 * EXTRAPOLATE_MS / 1000);
   });
-  test('Wiedereinstieg springt, anderes Spiel oder anderer Einsatz zählt nicht', () => {
+  test('Versetzte Panzer springen, anderes Spiel oder anderer Einsatz zählt nicht', () => {
     const g = base();
     Object.assign(g.players[0], { x: 2, y: 2 });
     const r = replicaOf(g), b = createSnapshotBuffer();

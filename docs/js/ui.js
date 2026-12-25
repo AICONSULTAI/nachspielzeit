@@ -2,27 +2,33 @@
 import { drawQR } from './qr.js';
 import { CODE_LENGTH } from './remote.js';
 
-export const NAMES = ['Gelb', 'Himbeer', 'Eisblau', 'Flieder'];
-export const COLORS = ['#ffc91f', '#ff4fa3', '#2fb4ff', '#a56bff'];
+export const NAMES = ['Blau', 'Rot', 'Orange', 'Hellblau'];
+export const COLORS = ['#2f6fe4', '#e23a32', '#ff8a1f', '#35cdec'];
+// Schrift auf der Spielerfarbe: Weiß auf Blau und Rot (auf Rot nur groß verwenden), sonst Tinte
+const ON_COLOR = ['#fff', '#fff', '#2b1d10', '#2b1d10'];
 
-export const ENEMY_NOTES = {
-  P: ['Bunker', 'Unten ist er unverwundbar. Schieß erst, wenn er ausgefahren ist.'],
-  O: ['Späher', 'Fährt Streife und feuert bei Sichtkontakt. Seine Granaten prallen einmal ab.'],
-  D: ['Kreuzer', 'Dreht sich und feuert über Kreuz. Stell dich schräg zwischen zwei Rohre.'],
-  K: ['Ramme', 'Keine Kanone: Sie dreht hoch und stürmt geradeaus. Ausweichen, gegen die Mauer laufen lassen.'],
-  B: ['Querschläger', 'Schießt über ein oder zwei Mauern. Deckung reicht nicht, bleib in Bewegung.'],
-  T: ['Schildpanzer', 'Vorn prallt alles ab. Triff ihn von der Seite, von hinten oder mit einer Mine.'],
-  W: ['Salvenpanzer', 'Fünf Granaten im Fächer, dann lange Ladepause. Die Pause gehört dir.'],
-  N: ['Nebelpanzer', 'Vernebelt die Sicht und legt Minen. Schalte ihn zuerst aus.'],
-  R: ['Koloss', 'Schieß durch die Lücken zwischen den Schildplatten. Eine Mine trifft doppelt.'],
+export const ENEMIES = {
+  braun: { name: 'Braun', color: '#8a5a34' },
+  grau: { name: 'Grau', color: '#74767d' },
+  tuerkis: { name: 'Türkis', color: '#1f8f86' },
+  gelb: { name: 'Gelb', color: '#e8bf1c' },
+  rosa: { name: 'Rosa', color: '#e0578f' },
+  gruen: { name: 'Grün', color: '#3f9b3a' },
+  violett: { name: 'Violett', color: '#7a45b8' },
+  weiss: { name: 'Weiß', color: '#f3f1ea' },
+  schwarz: { name: 'Schwarz', color: '#29292f' },
 };
 
 export const missionName = (i) => `Einsatz ${i + 1}`;
+// Medaillen nach zerstörten Panzern, höchste zuerst
+const MEDALS = [[160, 'platin', 'Platin'], [84, 'gold', 'Gold'], [40, 'silber', 'Silber'], [20, 'bronze', 'Bronze']];
+
 // kleine Zeichen aus den <symbol> in index.html
-const icon = (id, cls) => {
+const icon = (id, color) => {
   const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  n.setAttribute('class', cls ? `${id} ${cls}` : id);
+  n.setAttribute('class', id);
   n.setAttribute('aria-hidden', 'true');
+  if (color) n.style.setProperty('--body', color);
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', `#${id}`);
   n.append(use);
@@ -37,47 +43,20 @@ const el = (tag, cls, text) => {
   return n;
 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const range = (p, a, b) => clamp((p - a) / (b - a), 0, 1);
-const easeOutCubic = (t) => 1 - (1 - t) ** 3;
-// federt kurz über das Ziel hinaus
-const easeOutBack = (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
 const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-
-// Fenster je Erzählschritt: [erscheint ab, weg bis] in Scroll-Fortschritt p
-const BEATS = [[-0.1, 0.31], [0.34, 0.63], [0.67, 0.965]];
+const livesText = (n) => (Number.isFinite(n) ? String(Math.max(0, n)) : '∞');
 
 export function createUI(on) {
-  const sections = Object.fromEntries(['intro', 'lobby', 'hud', 'briefing', 'cleared', 'end', 'pause', 'remote', 'join'].map((id) => [id, $(`#${id}`)]));
-  const beats = [...document.querySelectorAll('.beat')];
-  const hint = $('.scrollhint');
+  const sections = Object.fromEntries(['lobby', 'hud', 'briefing', 'ready', 'cleared', 'failed', 'end', 'pause', 'remote', 'join'].map((id) => [id, $(`#${id}`)]));
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
   const show = (id, yes) => {
     const s = sections[id];
-    if (s.hidden === !yes) return false;
+    if (!s || s.hidden === !yes) return false;
     s.hidden = !yes;
+    if (id === 'hud' && !yes) { lastPhase = null; hideGo(); }
     return true;
   };
-
-  /* ---------- Vorgeschichte ---------- */
-  function intro(p, reduced) {
-    beats.forEach((b, i) => {
-      const [a, z] = BEATS[i];
-      if (reduced) {
-        const vis = p >= a && p < z + 0.03;
-        b.style.opacity = vis ? '1' : '0';
-        b.style.transform = 'none';
-        b.setAttribute('aria-hidden', String(!vis));
-        return;
-      }
-      const inn = easeOutCubic(range(p, a, a + 0.07));
-      const out = range(p, z - 0.06, z);
-      b.style.opacity = String(inn * (1 - out));
-      b.style.transform = `translate3d(0, ${(1 - inn) * 28 - out * 20}px, 0)`;
-      b.setAttribute('aria-hidden', String(inn * (1 - out) < 0.05));
-    });
-    hint.style.opacity = String(1 - range(p, 0.01, 0.06));
-  }
-  $('#skip').addEventListener('click', on.skip);
 
   /* ---------- Aufstellung ---------- */
   const seatBox = $('.seats');
@@ -85,20 +64,21 @@ export function createUI(on) {
     const s = el('article', 'seat');
     s.dataset.i = i;
     s.setAttribute('aria-label', `Platz ${i + 1}, ${NAMES[i]}`);
-    s.innerHTML = `<span class="seat-num" aria-hidden="true">${i + 1}</span><h2 class="seat-title"></h2>
-      <p class="seat-device"></p><p class="seat-keys"></p><p class="seat-how"></p><div class="seat-actions"></div><div class="choices" hidden></div>`;
+    s.style.setProperty('--c', COLORS[i]);
+    s.innerHTML = `<header class="seat-head"><h2 class="seat-title">${NAMES[i]}</h2><span class="seat-num">Platz ${i + 1}</span></header>
+      <p class="seat-device"></p><p class="seat-keys"></p><div class="seat-actions"></div><div class="choices" hidden></div>`;
+    $('.seat-head', s).prepend(icon('i-tank', COLORS[i]));
     seatBox.append(s);
     return s;
   });
   const lifeRow = $('.liferow');
   const lifeValues = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, Infinity];
   const lifeBtns = lifeValues.map((v) => {
-    const b = el('button', 'life');
+    const b = el('button', 'life', v === Infinity ? '' : String(v));
     b.type = 'button';
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', v === Infinity ? 'unendlich viele Leben' : `${v} Leben`);
-    b.style.setProperty('--i', String(Math.min(v, 11) - 1));
-    b.append(v === Infinity ? icon('i-inf') : icon('i-tank'), el('span', '', v === Infinity ? 'endlos' : String(v)));
+    b.setAttribute('aria-label', v === Infinity ? 'endlos viele Leben' : `${v} Leben`);
+    if (v === Infinity) b.append(icon('i-inf'), el('span', 'life-word', 'endlos'));
     b.addEventListener('click', () => on.lives(v));
     lifeRow.append(b);
     return b;
@@ -113,8 +93,31 @@ export function createUI(on) {
     lifeBtns[n].focus();
     on.lives(lifeValues[n]);
   });
-  $('.step-prev').addEventListener('click', () => on.mission(-1));
-  $('.step-next').addEventListener('click', () => on.mission(1));
+  // Start-Einsatz: gedrückt halten zählt weiter, immer schneller
+  let holdTimer = 0, held = false;
+  const stopHold = () => { clearTimeout(holdTimer); holdTimer = 0; };
+  for (const [sel, d] of [['.step-prev', -1], ['.step-next', 1]]) {
+    const b = $(sel);
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      stopHold();
+      held = false;
+      let wait = 140;
+      const tick = () => {
+        if (b.disabled) return stopHold();
+        held = true;
+        on.mission(d);
+        wait = Math.max(45, wait * 0.9);
+        holdTimer = setTimeout(tick, wait);
+      };
+      holdTimer = setTimeout(tick, 420);
+    });
+    // Der Klick nach dem Halten zählt nicht noch einmal (Tastatur: detail 0)
+    b.addEventListener('click', (e) => { if (!(held && e.detail > 0)) on.mission(d); held = false; });
+    b.addEventListener('pointerleave', stopHold);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, stopHold);
   $('#kickoff').addEventListener('click', on.kickoff);
   $('#ff').addEventListener('click', on.friendlyFire);
   $('#sound').addEventListener('click', on.sound);
@@ -122,7 +125,6 @@ export function createUI(on) {
   // Wer bei einem Gastgeber mitspielt, trennt über denselben Knopf wieder
   let isClient = false;
   $('#join-open').addEventListener('click', () => (isClient ? on.joinLeave?.() : on.joinOpen?.()));
-  $('#rewatch').addEventListener('click', on.rewatch);
 
   const seatButton = (label, key, fn, cls = 'btn') => {
     const b = el('button', cls, label);
@@ -145,20 +147,18 @@ export function createUI(on) {
     const focusKey = s.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     s.classList.toggle('taken', !!seat);
     s.classList.toggle('choosing', choosing);
-    const title = $('.seat-title', s), dev = $('.seat-device', s), keys = $('.seat-keys', s), how = $('.seat-how', s);
+    const dev = $('.seat-device', s), keys = $('.seat-keys', s);
     const actions = $('.seat-actions', s), choices = $('.choices', s);
     actions.replaceChildren();
     choices.replaceChildren();
-    title.textContent = seat ? NAMES[i] : `Platz ${i + 1} frei`;
-    dev.textContent = seat ? (seat.device === 'bot' ? 'KI fährt mit' : info.name) : '';
+    dev.textContent = seat ? (seat.device === 'bot' ? 'KI fährt mit' : info.name)
+      : m.client || choosing ? 'Noch frei' : m.touchOnly ? 'Frei: Gerät wählen' : 'Frei: Feuertaste drücken';
     keys.textContent = !seat ? ''
       : seat.device === 'bot' ? 'Weicht aus und schießt selbst.'
       : [`${info.move}: fahren`, `${info.fire}: schießen`, `${info.mine}: Mine`].join(', ');
-    how.textContent = seat || choosing || m.client ? '' : m.touchOnly ? 'Gerät wählen und losfahren' : 'Feuertaste drücken';
-    dev.hidden = keys.hidden = !seat;
-    how.hidden = !how.textContent;
+    keys.hidden = !seat;
     choices.hidden = !choosing;
-    actions.hidden = choosing || locked;
+    actions.hidden = locked;
     s.classList.toggle('me', !!m.client && m.seat === i);
     if (locked) { /* keine Knöpfe */ } else if (seat) {
       actions.append(seatButton(seat.device === 'bot' ? 'KI rausnehmen' : 'Platz verlassen', 'leave', () => on.leave(i)));
@@ -188,11 +188,9 @@ export function createUI(on) {
       b.setAttribute('aria-checked', String(sel));
       b.tabIndex = sel ? 0 : -1;
     });
-    setText($('.livesay'), m.lives === Infinity ? 'Endlos Nachschub. Niemand fliegt raus.'
-      : m.lives === 1 ? '1 Leben für jeden. Ein Treffer, und du bist raus.'
-      : `${m.lives} Leben für jeden`);
+    setText($('.livesay'), m.lives === Infinity ? 'Endlos: Ihr versucht es, so oft ihr wollt.'
+      : 'Sind alle getroffen, kostet das ein Leben. Nach jedem 5. Einsatz gibt es eines dazu.');
     setText($('.mission-label'), missionName(m.missionIndex));
-    setText($('.mission-name'), m.mission.name);
     $('.step-prev').disabled = m.missionIndex <= 0;
     $('.step-next').disabled = m.missionIndex >= m.reached;
     isClient = !!m.client;
@@ -200,7 +198,7 @@ export function createUI(on) {
       for (const b of lifeBtns) { b.disabled = true; b.tabIndex = -1; }
       $('.step-prev').disabled = $('.step-next').disabled = true;
     } else for (const b of lifeBtns) b.disabled = false;
-    $('#phones').hidden = $('#rewatch').hidden = $('#ff').hidden = isClient;
+    $('#phones').hidden = $('#ff').hidden = isClient;
     setText($('#join-open'), isClient ? 'Verbindung trennen' : 'Mit Code mitspielen');
     const humans = m.seats.filter((s) => s && s.device !== 'bot').length;
     $('#kickoff').disabled = isClient || !humans;
@@ -210,152 +208,179 @@ export function createUI(on) {
       ? 'Nur KI aufgestellt. Mindestens ein Mensch muss mitfahren.'
       : 'Noch kein Platz besetzt.');
     const ff = $('#ff');
-    setText(ff, `Eigenbeschuss ${m.ff ? 'an' : 'aus'}`);
+    setText(ff, `Treffer untereinander ${m.ff ? 'an' : 'aus'}`);
     ff.setAttribute('aria-pressed', String(m.ff));
     const snd = $('#sound');
     setText(snd, `Ton ${m.sound ? 'an' : 'aus'}`);
     snd.setAttribute('aria-pressed', String(m.sound));
   }
 
-  /* ---------- Spielanzeige ---------- */
-  const corners = $('.hud-corners');
-  const plates = [0, 1, 2, 3].map((i) => {
-    const p = el('div', 'plate');
-    p.dataset.i = i;
-    p.setAttribute('role', 'group');
-    p.innerHTML = `<div class="plate-badge"><span class="plate-num"></span></div>
-      <div class="plate-side"><span class="visually-hidden">${NAMES[i]}</span>
-        <div class="plate-shells" aria-hidden="true"></div>
-        <div class="plate-mines" aria-hidden="true"><b></b><b></b></div>
-        <p class="plate-state"></p>
-      </div>`;
-    $('.plate-badge', p).append(icon('i-tank'));
-    $('.plate-shells', p).append(...[0, 1, 2, 3].map(() => icon('i-shell')));
-    corners.append(p);
-    return p;
+  /* ---------- Spielanzeige: eine schmale Leiste ---------- */
+  const bar = $('.hud-bar');
+  $('.hud-team', bar).prepend(icon('i-tank'));
+  const dots = [0, 1, 2, 3].map((i) => {
+    const d = el('li');
+    d.style.setProperty('--c', COLORS[i]);
+    d.append(el('i'), el('b'));
+    $('.hud-players').append(d);
+    return d;
   });
   $('.hud-pause').addEventListener('click', on.pause);
 
-  function hud(game, mission, renderer) {
-    setText($('.hud-mission b'), missionName(game.missionIndex));
-    setText($('.hud-mission span'), mission.name);
-    const vw = innerWidth, vh = innerHeight;
-    // Wird mit den Daumen gespielt, bleiben die unteren Ecken frei: alle Tafeln stehen oben
+  let lastPhase = null, goTimer = 0;
+  const ready = $('.ready-word');
+  function hideGo() {
+    clearTimeout(goTimer);
+    goTimer = 0;
+    show('ready', false);
+  }
+  function word(text) {
+    setText(ready, text);
+    show('ready', true);
+  }
+
+  function hud(game) {
+    // Wird mit den Daumen gespielt, steht die Leiste oben
     const touch = !$('#touch').hidden;
-    $('.turn-hint').hidden = !(touch && vh > vw);
-    plates.forEach((node, i) => {
+    const top = touch || matchMedia('(pointer: coarse)').matches;
+    sections.hud.classList.toggle('top', top);
+    $('.turn-hint').hidden = !(touch && innerHeight > innerWidth);
+
+    if (lastPhase === 'briefing' && game.phase === 'play') {
+      word('Los!');
+      goTimer = setTimeout(hideGo, 600);
+    } else if (goTimer && game.phase !== 'play') hideGo();
+    lastPhase = game.phase;
+
+    setText($('.hud-mission'), missionName(game.missionIndex));
+    const lives = game.lives ?? game.settings?.lives;
+    setText($('.hud-team b'), `× ${livesText(lives)}`);
+    $('.hud-team').setAttribute('aria-label', Number.isFinite(lives) ? `${lives} Leben` : 'endlos viele Leben');
+    const foes = game.enemies.reduce((n, e) => n + (e.alive ? 1 : 0), 0);
+    setText($('.hud-foes b'), String(foes));
+    dots.forEach((d, i) => {
       const p = game.players[i];
-      node.hidden = !p;
+      d.hidden = !p;
       if (!p) return;
-      const endless = !Number.isFinite(p.lives);
-      const inFlight = game.shells.reduce((n, b) => n + (b.owner.kind === 'p' && b.owner.id === i ? 1 : 0), 0);
-      const respawning = !p.alive && !p.out;
-      const sig = `${p.lives}|${inFlight}|${p.minesLeft}|${p.out}|${respawning ? Math.ceil(p.respawnT) : ''}`;
-      if (node.dataset.sig !== sig) {
-        node.dataset.sig = sig;
-        node.classList.toggle('out', p.out);
-        node.classList.toggle('down', p.out || respawning);
-        const num = $('.plate-num', node);
-        if (endless) num.replaceChildren(icon('i-inf'));
-        else num.textContent = String(Math.max(0, p.lives));
-        node.querySelectorAll('.plate-shells svg').forEach((d, k) => d.classList.toggle('gone', k >= 4 - inFlight));
-        node.querySelectorAll('.plate-mines b').forEach((d, k) => d.classList.toggle('gone', k >= p.minesLeft));
-        $('.plate-state', node).textContent = p.out ? 'Raus' : respawning ? `Zurück in ${Math.ceil(p.respawnT)}` : '';
-        node.setAttribute('aria-label', `${NAMES[i]}: ${endless ? 'unendlich' : p.lives} Leben, ${4 - inFlight} Granaten, ${p.minesLeft} Minen`);
-      }
-      if (touch) {
-        const w = node.offsetWidth, m = 6;
-        const right = i % 2, inner = i > 1;
-        const portrait = vh > vw;
-        const step = w + 6;
-        const x = portrait ? vw / 2 + ([-2, 1, -1, 0][i]) * step + 3
-          : right ? vw - w - m - (inner ? step : 0) : m + (inner ? step : 0);
-        const y = portrait ? $('.hud-mission').offsetHeight + 18 : m;
-        node.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-        return;
-      }
-      // Neben das Depot, nach außen, immer im Bild
-      const a = renderer.cornerScreen(i) || { x: i % 2 ? vw : 0, y: i > 1 ? vh : 0 };
-      const w = node.offsetWidth, h = node.offsetHeight, m = 6;
-      const gap = Math.max(14, vw * 0.018);
-      const x = clamp(i % 2 ? a.x + gap : a.x - gap - w, m, vw - w - m);
-      let y = clamp(a.y - h / 2, i < 2 ? m : vh * 0.62, i < 2 ? vh * 0.38 - h : vh - h - m);
-      // Passt die Tafel nicht neben das Feld, rutscht sie an den oberen bzw. unteren Rand
-      const squeezed = i % 2 ? a.x + gap + w > vw - m : a.x - gap - w < m;
-      if (squeezed) {
-        // Hochformat: über bzw. unter das Feld, sonst an den Rand
-        const free = Math.max(40, vh * 0.07);
-        const below = $('.hud-mission').offsetHeight + 16;
-        y = vh > vw ? clamp(i < 2 ? a.y - free - h : a.y + free * 0.4, below, vh - h - m) : i < 2 ? m : vh - h - m;
-      }
-      node.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      const sig = `${p.kills}|${p.alive}`;
+      if (d.dataset.sig === sig) return;
+      d.dataset.sig = sig;
+      d.classList.toggle('down', !p.alive);
+      setText($('b', d), String(p.kills));
+      d.setAttribute('aria-label', `${NAMES[i]}: ${p.kills} Abschüsse${p.alive ? '' : ', getroffen'}`);
     });
   }
 
-  /* ---------- Einblendungen ---------- */
-  function briefing(index, mission, newTypes) {
+  /* ---------- Ansage vor dem Einsatz ---------- */
+  $('.briefing-team').prepend(icon('i-tank', '#fffaf0'));
+  function briefing({ index, lives, enemies }) {
+    hideGo();
     setText($('.briefing-num'), missionName(index));
-    setText($('.briefing-name'), mission.name);
-    setText($('.briefing-line'), mission.line || '');
-    $('.briefing-new').replaceChildren(...newTypes.map((t) => {
-      const li = el('li');
-      li.append(el('b', '', `${ENEMY_NOTES[t][0]}: `), ENEMY_NOTES[t][1]);
-      return li;
-    }));
+    const count = Array.isArray(enemies) ? enemies.length : enemies;
+    setText($('.briefing-foes'), `Feindpanzer: ${count}`);
+    setText($('.briefing-team b'), `× ${livesText(lives)}`);
   }
-  // t = Sekunden seit Beginn der Ansage (2.6 s gesamt)
+  // t = Sekunden seit Phasenbeginn, -1 = ausblenden. 2,3 s vollflächig, dann frei; ab 3 s "Achtung"
   function briefingFrame(t, reduced) {
     const node = sections.briefing;
-    const vis = t >= 0 && t < 2.6;
-    node.hidden = !vis;
-    if (!vis) return;
-    const inn = reduced ? 1 : range(t, 0, 0.4);
-    const out = reduced ? 0 : range(t, 2.25, 2.6);
-    node.style.opacity = String(Math.min(1, inn * 2.5) * (1 - out));
-    // Banner fällt von oben herein und federt nach
-    $('.banner', node).style.transform = reduced ? 'none' : `translateY(${(easeOutBack(inn) - 1) * 45 - out * 6}vh)`;
+    const full = t >= 0 && t < 2.65;
+    node.hidden = !full;
+    if (full) {
+      node.style.opacity = String(1 - clamp((t - 2.3) / 0.35, 0, 1));
+      const inn = reduced ? 1 : clamp(t / 0.3, 0, 1);
+      $('.band', node).style.transform = inn < 1 ? `translateX(${-100 * (1 - inn) ** 3}%)` : 'none';
+    }
+    if (t >= 3) word('Achtung');
+    else if (!goTimer) show('ready', false);
   }
 
-  function scoreItem(i, big, small) {
+  /* ---------- Zwischenstände ---------- */
+  const playerItem = (i, n) => {
     const li = el('li');
     li.style.setProperty('--c', COLORS[i]);
-    li.style.setProperty('--i', String(i));
-    li.append(el('b', '', String(big)), el('span', '', `${NAMES[i]}${small ? ` ${small}` : ''}`));
+    li.append(icon('i-tank', COLORS[i]), el('span', '', NAMES[i]), el('b', '', String(n)));
+    li.setAttribute('aria-label', `${NAMES[i]}: ${n} Abschüsse`);
     return li;
-  }
+  };
   function cleared(data) {
     if (!data) return show('cleared', false);
-    setText($('.cleared-title'), `${data.label} geschafft`);
-    $('.scorelist').replaceChildren(...data.kills.map(([i, n]) => scoreItem(i, n)));
-    setText($('.spare'), data.spare ? 'Nachschub: Jeder bekommt einen Panzer zurück.' : '');
-    show('cleared', true);
+    hideGo();
+    $('#cleared .scorelist').replaceChildren(...data.kills.map(([i, n]) => playerItem(i, n)));
+    $('.spare').hidden = !data.bonus;
+    return show('cleared', true);
+  }
+  $('.failed-team').prepend(icon('i-tank', '#fffaf0'));
+  function failed(data) {
+    if (!data) return show('failed', false);
+    hideGo();
+    setText($('.failed-team b'), `× ${livesText(data.left)}`);
+    return show('failed', true);
+  }
+
+  /* ---------- Auszählung am Ende ---------- */
+  let countFrame = 0;
+  const medalFor = (n) => MEDALS.find(([min]) => n >= min);
+  function setMedal(total) {
+    const box = $('.medal'), m = medalFor(total);
+    box.dataset.tier = m ? m[1] : 'keine';
+    setText($('.medal-name'), m ? `${m[2]}medaille` : 'Bronze gibt es ab 20');
   }
 
   function end(data) {
+    cancelAnimationFrame(countFrame);
     if (!data) return show('end', false);
+    hideGo();
     const win = data.kind === 'finale';
-    setText($('#end-title'), win ? 'Der Koloss steht still' : 'Alle Panzer verloren');
-    setText($('.end-sub'), win ? 'Alle 20 Einsätze geschafft. Die Eiserne Kolonne ist gestoppt.'
-      : `Ihr seid bis ${data.label} gekommen: ${data.name}`);
-    const most = Math.max(1, ...data.rows.map((r) => r.kills));
-    $('.results tbody').replaceChildren(...data.rows.map((r) => {
-      const tr = el('tr');
-      const th = el('th', '', NAMES[r.i]);
-      th.scope = 'row';
-      tr.style.setProperty('--c', COLORS[r.i]);
-      tr.style.setProperty('--h', String(r.kills / most)); // Höhe der Säule
-      tr.style.setProperty('--i', String(r.i));
-      tr.setAttribute('role', 'row');
-      th.setAttribute('role', 'rowheader');
-      const cells = [r.kills, r.deaths].map((n) => {
-        const td = el('td', '', String(n));
-        td.setAttribute('role', 'cell');
-        return td;
-      });
-      tr.append(th, ...cells);
-      return tr;
-    }));
-    setText($('#again'), win ? 'Nochmal ab Einsatz 1' : `Nochmal ab ${data.label}`);
+    // unlocked: der erste Durchgang ist geschafft, danach geht es weiter
+    const more = win && !!data.unlocked;
+    setText($('#end-title'), more ? `${data.label} geschafft!` : win ? 'Alle Einsätze geschafft!' : 'Keine Panzer mehr');
+    setText($('.end-sub'), more ? 'Ab jetzt sind die Einsätze 21 bis 100 frei.' : win ? 'Das Spielbrett gehört euch.' : `Ihr seid bis ${data.label} gekommen.`);
+    const tally = data.tally || {};
+    const rows = Object.entries(ENEMIES).filter(([type]) => tally[type] > 0).map(([type, e]) => {
+      const li = el('li');
+      const n = el('b', '', '0');
+      li.append(icon('i-tank', e.color), el('span', 'visually-hidden', `${e.name}: `), n);
+      li.title = e.name;
+      return { li, n, max: tally[type] };
+    });
+    const total = data.total ?? rows.reduce((a, r) => a + r.max, 0);
+    $('.tally').replaceChildren(...rows.map((r) => r.li));
+    $('.tally-none').hidden = rows.length > 0;
+    $('.results').replaceChildren(...data.rows.map((r) => playerItem(r.i, r.kills)));
+    setText($('#again'), more ? 'Weiter mit Einsatz 21' : win ? 'Nochmal ab Einsatz 1' : `Nochmal ab ${data.label}`);
+    setMedal(total);
+    const sum = $('.sum b'), medal = $('.medal');
+
+    const finish = () => {
+      for (const r of rows) { r.li.classList.remove('wait'); setText(r.n, String(r.max)); }
+      setText(sum, String(total));
+      medal.classList.remove('wait');
+    };
+    if (reducedMotion.matches) finish();
+    else {
+      for (const r of rows) { r.li.classList.add('wait'); }
+      medal.classList.add('wait');
+      setText(sum, '0');
+      // eine Farbe nach der anderen, zusammen höchstens rund fünf Sekunden
+      const spans = rows.map((r) => Math.min(550, 140 + r.max * 60));
+      let start = 0;
+      const step = (now) => {
+        start ||= now + 250;
+        let t = now - start, done = 0;
+        for (let k = 0; k < rows.length; k++) {
+          const r = rows[k], p = clamp(t / (spans[k] * 0.8), 0, 1);
+          if (t >= 0) r.li.classList.remove('wait');
+          const v = Math.round(r.max * p);
+          setText(r.n, String(v));
+          done += v;
+          t -= spans[k];
+        }
+        setText(sum, String(done));
+        if (t < 150) countFrame = requestAnimationFrame(step);
+        else finish();
+      };
+      countFrame = requestAnimationFrame(step);
+    }
     return show('end', true);
   }
   $('#again').addEventListener('click', on.again);
@@ -374,7 +399,7 @@ export function createUI(on) {
       const th = el('th');
       th.scope = 'row';
       th.style.setProperty('--c', COLORS[i]);
-      th.append(el('span', 'chip', `${i + 1} ${NAMES[i]}`), el('small', '', bot ? 'KI' : label.name));
+      th.append(el('span', 'chip', NAMES[i]), el('small', '', bot ? 'KI' : label.name));
       tr.append(th);
       for (const k of ['move', 'aim', 'fire', 'mine']) tr.append(el('td', '', bot ? (k === 'move' ? 'fährt selbst' : '') : label[k]));
       return tr;
@@ -479,8 +504,8 @@ export function createUI(on) {
     setText($('#join-leave'), state === 'waiting' ? 'Verlassen' : state === 'connecting' ? 'Abbrechen' : 'Zurück');
     const text = $('.join-text');
     text.className = `join-text ${state}`;
-    if (seat != null) text.style.setProperty('--c', COLORS[seat]);
-    else text.style.removeProperty('--c');
+    if (seat != null) { text.style.setProperty('--c', COLORS[seat]); text.style.setProperty('--on', ON_COLOR[seat]); }
+    else { text.style.removeProperty('--c'); text.style.removeProperty('--on'); }
     if (state === 'enter') {
       if (changed) joinCode.value = data.code || '';
       if (changed || data.error) setText(text, data.error || '');
@@ -496,6 +521,7 @@ export function createUI(on) {
     $('.join-seats').replaceChildren(...seatsNow.slice(0, 4).map((s, i) => {
       const li = el('li', `${s ? 'taken' : ''}${i === seat ? ' me' : ''}`, String(i + 1));
       li.style.setProperty('--c', COLORS[i]);
+      li.style.setProperty('--on', ON_COLOR[i]);
       li.setAttribute('aria-label', `Platz ${i + 1} ${NAMES[i]}: ${i === seat ? 'du' : s ? 'besetzt' : 'frei'}`);
       return li;
     }));
@@ -508,7 +534,7 @@ export function createUI(on) {
   }
 
   return {
-    show, intro, lobby, hud, briefing, briefingFrame, cleared, end, pause, remote, join,
+    show, lobby, hud, briefing, briefingFrame, cleared, failed, end, pause, remote, join,
     fatal(text) { const f = $('#fatal'); f.textContent = text; f.hidden = false; },
   };
 }

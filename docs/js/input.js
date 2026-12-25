@@ -477,6 +477,12 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
     }
   }
 
+  /** Punkt auf dem Feld, auf den dieses Gerät zeigt (nur Maus), sonst null. */
+  function pointerFor(deviceId) {
+    if (deviceId === 'own') return pointerFor(lastUsed ?? (touchVisible() || padStates[0] ? '' : 'mouse'));
+    return deviceId === 'mouse' && mouse.known ? screenToField(mouse.x, mouse.y) : null;
+  }
+
   function labels(deviceId) {
     const L = {
       mouse: { name: 'Maus & WASD', move: 'WASD', aim: 'Maus', fire: 'Linke Taste', mine: 'Leertaste / rechte Taste' },
@@ -522,6 +528,7 @@ export function createInput({ screenToField = () => ({ x: 0, y: 0 }), getPlayer 
   return {
     poll,
     read,
+    pointerFor,
     labels,
     onJoin(cb) { if (typeof cb === 'function') joinCbs.push(cb); },
     onPause(cb) { if (typeof cb === 'function') pauseCbs.push(cb); },

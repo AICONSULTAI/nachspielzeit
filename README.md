@@ -1,16 +1,15 @@
 # Kettenreaktion
 
-Buntes Panzerspiel für 1 bis 4 Personen gleichzeitig: vor einem Bildschirm oder jeder am eigenen Handy oder PC.
-Läuft im Browser, ohne Installation und ohne Build-Schritt.
+Panzerspiel auf dem Holztisch für 1 bis 4 Personen gleichzeitig: vor einem Bildschirm oder jeder am eigenen Handy oder
+PC. Läuft im Browser, ohne Installation und ohne Build-Schritt.
 
 **Spielen: https://aiconsultai.github.io/nachspielzeit/**
 
-Die Eiserne Kolonne ist über Nacht durchgebrochen. Vier Panzer sind übrig und fahren ihr entgegen: 20 Einsätze
-über Insel, Hafen, Schneeland und Lavaburg, mit abprallenden Granaten, Minen und neun Feindtypen. Am Ende steht der
-Koloss.
+Ein Treffer, und der Panzer ist weg. Geschosse prallen einmal ab, Minen sprengen Kork, neun Panzerfarben kämpfen jede
+auf ihre Art. 100 Einsätze, die ersten 20 sind von Anfang an offen, der Rest nach Einsatz 20.
 
-Das Spiel gehört zum Genre der Panzer-Arenen von oben. Name, Fahrzeuge, Gegner, Level, Musik und Texte sind für
-dieses Projekt entstanden.
+Regeln und Ablauf folgen dem klassischen Panzer-Minispiel aus Wii Play. Das Projekt hat mit Nintendo nichts zu tun und
+enthält kein Material daraus: Name, Modelle, Felder, Musik und Texte sind für dieses Projekt entstanden.
 
 ## Starten
 
@@ -24,14 +23,23 @@ ES-Module nur über http laden.
 
 ## Leben einstellen
 
-In der Aufstellung unten in der Mitte: **Leben pro Panzer**, von 1 bis 10 oder unendlich. So viele Reservepanzer
-parken im Depot jedes Spielers. Wer getroffen wird, verliert einen davon und fährt mit dem nächsten weiter. Nach
-Einsatz 5, 10 und 15 bekommt jeder einen Reservepanzer zurück.
+In der Aufstellung: 1 bis 10 oder endlos, für das ganze Team. Wer getroffen ist, schaut bis zum Ende des Einsatzes zu.
+Erst wenn alle getroffen sind, kostet es ein Leben, und derselbe Einsatz beginnt neu. Schon zerstörte Feinde bleiben weg.
+Nach jedem fünften Einsatz gibt es ein Leben dazu.
 
-## Wer ist wer
+## Die Feindpanzer
 
-Rot ist Gefahr: Feindpanzer stehen auf einem roten Kreis, ihre Granaten sind rot. Alles in Gelb, Himbeer, Eisblau
-und Flieder gehört den vier Spielern.
+| Farbe | ab Einsatz | Verhalten |
+|---|---|---|
+| Braun | 1 | steht, schießt selten |
+| Grau | 2 | fährt langsam, ein Geschoss |
+| Türkis | 5 | hält Abstand, schnelle Rakete ohne Abpraller |
+| Gelb | 8 | schnell, legt bis zu vier Minen |
+| Rosa | 10 | sucht euch, drei Geschosse |
+| Grün | 12 | steht, Raketen mit zwei Abprallern um die Ecke |
+| Violett | 15 | schnell, fünf Geschosse, Minen |
+| Weiß | 30 | wird unsichtbar, verrät sich nur durch Kettenspuren und Schüsse |
+| Schwarz | 50 | am schnellsten, drei Raketen, weicht aus |
 
 ## Steuerung
 
@@ -65,8 +73,8 @@ erreicht, also im Netz oder im selben WLAN, nicht unter `localhost`.
 | Datei | Aufgabe |
 |---|---|
 | `docs/js/sim.js`, `docs/js/ai.js` | Spielregeln, Feindpanzer, KI-Mitspieler. Reine Logik, läuft auch in Node |
-| `docs/js/levels.js` | die 20 Einsätze als Textkarten |
-| `docs/js/render.js`, `docs/js/render/` | Gelände, Licht, Panzer, Effekte (Three.js) |
+| `docs/js/types.js`, `docs/js/levels.js` | Werte der Feindpanzer, die 100 Einsätze |
+| `docs/js/render.js`, `docs/js/render/` | Brett, Klötze, Licht, Panzer, Effekte (Three.js) |
 | `docs/js/audio.js` | alle Geräusche und die Musik, im Browser erzeugt |
 | `docs/js/input.js`, `docs/js/remote.js`, `docs/js/net.js`, `docs/pad.html` | Tastatur, Maus, Gamepad, Touch, andere Geräte |
 | `docs/js/ui.js`, `docs/js/main.js`, `docs/index.html`, `docs/css/` | Oberfläche und Spielschleife |

@@ -1,13 +1,13 @@
-// Kamera: exakte Einpassung aller Punkte und der Kameraflug des Vorspanns.
+// Kamera: alle Punkte exakt in einen Bildausschnitt einpassen.
 import * as THREE from 'three';
-import { CORNERS, DEPOT_Z, DEPOT_OUT, clamp } from './util.js';
+import { W, H } from './util.js';
+import { RIM } from './board.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const EX = W / 2 + RIM, EZ = H / 2 + RIM;
 export const gamePoints = [];
-for (const x of [-DEPOT_OUT - 0.25, DEPOT_OUT + 0.25]) for (const z of [-DEPOT_Z - 1.1, DEPOT_Z + 1.12]) gamePoints.push(V(x, 0, z), V(x, z < 0 ? 0.9 : 0.6, z));
-for (const x of [-13.8, 13.8]) for (const z of [-7.9, 7.9]) gamePoints.push(V(x, 1.0, z));
-export const lobbyPoints = [];
-for (const [sx, sz] of CORNERS) lobbyPoints.push(V(sx * 13.9, 0, sz * (DEPOT_Z + 0.9)), V(sx * 13.9, 1.1, sz * DEPOT_Z));
+for (const x of [-EX, EX]) for (const z of [-EZ, EZ]) gamePoints.push(V(x, 0.35, z), V(x, -0.5, z));
+for (const x of [-W / 2, W / 2]) gamePoints.push(V(x, 1.7, -H / 2));
 
 const f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3(), c = new THREE.Vector3(), t = new THREE.Vector3(), Y = V(0, 1, 0);
 
@@ -30,32 +30,4 @@ export function fit(camera, pitch, yaw, fov, aspect, pts, box) {
   camera.lookAt(t.copy(c).add(f));
   camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   return camera;
-}
-
-const KEYS = [0, 0.35, 0.7, 1];
-const POS = [V(-92, 27, 40), V(-52, 4.6, 11.5), V(-21, 9.5, 14), V()];
-const TGT = [V(-32, 0, -2), V(-34, 0.4, 0), V(-4, 0, -0.5), V()];
-const FOV = [34, 40, 40, 34];
-const pos = V(), tgt = V();
-
-// Hermite-Spline, an den Enden mit Geschwindigkeit null
-function hermite(P, i, s, out) {
-  const h = KEYS[i + 1] - KEYS[i], s2 = s * s, s3 = s2 * s;
-  for (const a of ['x', 'y', 'z']) {
-    const tan = k => k <= 0 || k >= 3 ? 0 : (P[k + 1][a] - P[k - 1][a]) / (KEYS[k + 1] - KEYS[k - 1]) * 0.8;
-    out[a] = (2 * s3 - 3 * s2 + 1) * P[i][a] + (s3 - 2 * s2 + s) * h * tan(i) + (-2 * s3 + 3 * s2) * P[i + 1][a] + (s3 - s2) * h * tan(i + 1);
-  }
-}
-
-export function introCamera(camera, p, lobby) {
-  p = clamp(p, 0, 1);
-  lobby.getWorldDirection(f);
-  POS[3].copy(lobby.position); TGT[3].copy(lobby.position).addScaledVector(f, -lobby.position.y / Math.min(-0.05, f.y)); FOV[3] = lobby.fov;
-  const i = p < KEYS[1] ? 0 : p < KEYS[2] ? 1 : 2;
-  const s = (p - KEYS[i]) / (KEYS[i + 1] - KEYS[i]);
-  hermite(POS, i, s, pos); hermite(TGT, i, s, tgt);
-  camera.position.copy(pos); camera.fov = FOV[i] + (FOV[i + 1] - FOV[i]) * s * s * (3 - 2 * s); camera.aspect = lobby.aspect;
-  if (lobby.aspect < 1.2) camera.fov = Math.min(70, camera.fov * (1 + (1.2 - lobby.aspect) * 0.6 * (1 - p)));   // Hochkant weiter aufziehen
-  camera.position.y = Math.max(camera.position.y, 2.2);
-  camera.lookAt(tgt); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
 }

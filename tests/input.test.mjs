@@ -510,8 +510,7 @@ describe('Audio ohne Browser', () => {
   test('ohne AudioContext tut alles nichts und wirft nicht', () => {
     const a = createAudio();
     assert.equal(a.unlock(), false);
-    a.setAct(2);
-    a.setIntensity(0.9);
+    a.setEnemies(['braun', 'schwarz']);
     a.handleEvents([{ type: 'fire', x: 3, y: 4, angle: 0, owner: { kind: 'p', id: 0 } }, { type: 'missionstart', index: 0 }]);
     a.lobby();
     a.jingle('clear');

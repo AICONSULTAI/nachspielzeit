@@ -3,98 +3,121 @@
 <head>
 <meta charset="utf-8">
 <title>Kettenreaktion</title>
-<meta name="claude:search" content="Kettenreaktion ist ein buntes 3D-Panzerspiel für 1 bis 4 Personen gleichzeitig, an einem Bildschirm oder jeder am eigenen Handy oder PC: knuffige Panzer mit Gesichtern, abprallende Geschosse, Minen und 20 Einsätze über Insel, Hafen, Schneeland und Lavaburg gegen die Eiserne Kolonne. Die Zahl der Leben ist einstellbar, von 1 bis 10 oder endlos. Freie Plätze fährt die KI.">
+<meta name="claude:search" content="Kettenreaktion ist ein Panzerspiel auf dem Holztisch für 1 bis 4 Personen, an einem Bildschirm oder jeder am eigenen Handy oder PC: neun Panzerfarben, abprallende Geschosse, Minen und 100 Einsätze. Die Zahl der Leben ist einstellbar, von 1 bis 10 oder endlos. Freie Plätze fährt auf Wunsch die KI.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#4cc9f5">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' rx='11' fill='%234cc9f5'/><g fill='%23ffc91f' stroke='%232b2a55' stroke-width='2.2' stroke-linejoin='round'><rect x='23' y='13' width='14' height='8' rx='4'/><path d='M9 24c0-9 4-13 10-13s10 4 10 13z'/><rect x='5' y='21' width='30' height='8' rx='4'/><rect x='3' y='26' width='34' height='9' rx='4.5' fill='%232b2a55'/></g><g fill='%23fffaf0'><circle cx='10' cy='30.5' r='2'/><circle cx='20' cy='30.5' r='2'/><circle cx='30' cy='30.5' r='2'/></g></svg>">
+<meta name="theme-color" content="#e9cfa0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' rx='9' fill='%23e9cfa0'/><path d='M0 13h40M0 27h40' stroke='%23c98f52' stroke-width='1.4'/><g fill='%232f6fe4' stroke='%233a2a1c' stroke-width='2' stroke-linejoin='round'><path d='M22 14h13v5H22z'/><path d='M9 22v-4c0-9 16-9 16 0v4z'/><path d='M5 28l3-7h22l4 7z'/><rect x='3' y='26' width='33' height='9' rx='4.5' fill='%235b5652'/></g></svg>">
 <link rel="stylesheet" href="./css/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 </head>
 <body data-state="boot">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <symbol id="i-tank" viewBox="0 0 40 30">
-    <g stroke="var(--tank-line, #2b2a55)" stroke-width="2.2" stroke-linejoin="round">
-      <rect x="23" y="7.5" width="15.5" height="8" rx="4"/>
-      <path d="M9 18.5C9 9 13 4 19 4s10 5 10 14.500z"/>
-      <rect x="4.5" y="15.5" width="31" height="8" rx="4"/>
-      <rect x="2" y="20" width="36" height="9" rx="4.5" fill="var(--tank-line, #2b2a55)"/>
+  <symbol id="i-tank" viewBox="0 0 48 32">
+    <g stroke="#2b1d10" stroke-width="1.8" stroke-linejoin="round">
+      <path style="fill:var(--body,#c98f52)" d="M28 9.5h14v5H28z"/>
+      <rect style="fill:var(--body,#c98f52)" x="39.5" y="8" width="6" height="8" rx="1.8"/>
+      <path style="fill:var(--body,#c98f52)" d="M5 22l3.500-6.500h29l4 6.500z"/>
+      <path style="fill:var(--body,#c98f52)" d="M13 15.500v-2.500c0-5 4-8 9-8h2c5 0 8 3 8 8v2.500z"/>
+      <rect x="3" y="20" width="41" height="10.500" rx="5.200" fill="#5b5652"/>
     </g>
-    <g fill="var(--tank-wheel, #fffaf0)"><circle cx="8.500" cy="24.500" r="2.2"/><circle cx="16" cy="24.500" r="2.2"/><circle cx="24" cy="24.500" r="2.2"/><circle cx="31.500" cy="24.500" r="2.2"/></g>
+    <path fill="#fff" opacity=".28" d="M14.800 13.500c0-4 3-6.800 7.200-6.800h2c2 0 3.600.6 4.800 1.800-6-.6-11 1-14 5z"/>
+    <g fill="#d9d3cb"><circle cx="10" cy="25.200" r="2.300"/><circle cx="18.500" cy="25.200" r="2.300"/><circle cx="28.500" cy="25.200" r="2.300"/><circle cx="37" cy="25.200" r="2.300"/></g>
   </symbol>
   <symbol id="i-inf" viewBox="0 0 40 22"><path fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" d="M20 11c-3-4.500-5.500-7-9-7a7 7 0 0 0 0 14c3.500 0 6-2.500 9-7s5.500-7 9-7a7 7 0 0 1 0 14c-3.500 0-6-2.500-9-7z"/></symbol>
-  <symbol id="i-shell" viewBox="0 0 8 18"><path d="M4 0c2.4 2 3.4 4.6 3.4 7.5V13H.6V7.5C.6 4.600 1.6 2 4 0zM.6 14.4h6.8V18H.6z"/></symbol>
 </svg>
 <canvas id="scene" aria-hidden="true"></canvas>
 <div id="touch" hidden></div>
 
 <main id="ui">
-  <h1 class="visually-hidden">Kettenreaktion, Panzerspiel für 1 bis 4 Personen</h1>
-
-  <section id="intro" aria-label="Vorgeschichte" hidden>
-    <p class="beat beat-1">Heute Nacht ist die Eiserne Kolonne durchgebrochen. Neun Panzertypen, und jeder kämpft anders.</p>
-    <p class="beat beat-2">Auf unserer Seite fahren noch vier. Einer davon ist deiner.</p>
-    <p class="beat beat-3">20 Einsätze: Insel, Hafen, Schneeland und Lavaburg. Hinter der letzten Mauer wartet der Koloss.</p>
-    <p class="scrollhint">Runterscrollen</p>
-    <button type="button" id="skip" class="btn btn-solid">Direkt zum Panzer</button>
-  </section>
-
   <section id="lobby" aria-label="Aufstellung" hidden>
+    <h1 class="title"><span>Kettenreaktion</span></h1>
     <div class="seats"></div>
     <div class="switchgear">
       <fieldset class="lives">
-        <legend>Leben pro Panzer</legend>
-        <div class="liferow" role="radiogroup" aria-label="Leben pro Panzer"></div>
+        <legend>Leben des Teams</legend>
+        <div class="liferow" role="radiogroup" aria-label="Leben des Teams"></div>
         <p class="livesay" aria-live="polite"></p>
       </fieldset>
       <div class="startrow">
         <div class="stepper" role="group" aria-label="Start mit Einsatz">
           <button type="button" class="btn step-prev" data-key="prev" aria-label="Früherer Einsatz">&#8249;</button>
-          <span class="stepper-text"><b class="mission-label">Einsatz 1</b><span class="mission-name"></span></span>
+          <b class="mission-label" aria-live="polite">Einsatz 1</b>
           <button type="button" class="btn step-next" data-key="next" aria-label="Späterer Einsatz">&#8250;</button>
         </div>
         <button type="button" id="kickoff" class="btn btn-solid">Losfahren</button>
+        <p class="why" aria-live="polite"></p>
       </div>
-      <p class="why" aria-live="polite"></p>
       <div class="toggles">
         <button type="button" class="btn" id="phones">Handy oder PC verbinden</button>
         <button type="button" class="btn" id="join-open">Mit Code mitspielen</button>
         <button type="button" class="btn" id="ff" aria-pressed="false"></button>
         <button type="button" class="btn" id="sound" aria-pressed="true"></button>
-        <button type="button" class="linkbtn" id="rewatch">Vorgeschichte ansehen</button>
       </div>
     </div>
   </section>
 
   <section id="hud" aria-label="Spielstand" hidden>
-    <p class="hud-mission"><b></b> <span></span></p>
-    <button type="button" class="btn hud-pause" aria-label="Pause">II</button>
-    <div class="hud-corners"></div>
+    <div class="hud-bar">
+      <p class="hud-mission"></p>
+      <div class="hud-center">
+        <p class="hud-team" role="img"><b></b></p>
+        <p class="hud-foes">Feinde <b></b></p>
+      </div>
+      <ul class="hud-players" aria-label="Abschüsse"></ul>
+      <button type="button" class="btn hud-pause" aria-label="Pause"></button>
+    </div>
     <p class="turn-hint" hidden>Dreh dein Handy quer</p>
   </section>
 
   <section id="briefing" aria-live="polite" hidden>
-    <div class="banner">
+    <div class="band">
       <b class="briefing-num"></b>
-      <span class="briefing-name"></span>
-      <span class="briefing-line"></span>
-      <ul class="briefing-new"></ul>
+      <span class="briefing-foes"></span>
+      <span class="briefing-team"><b></b></span>
     </div>
   </section>
 
-  <section id="cleared" aria-live="polite" hidden>
-    <div class="banner">
-      <h2 class="cleared-title"></h2>
-      <p class="score-caption">Abschüsse in diesem Einsatz</p>
-      <ul class="scorelist"></ul>
-      <p class="spare"></p>
+  <section id="ready" aria-live="assertive" hidden>
+    <b class="ready-word"></b>
+  </section>
+
+  <section id="cleared" class="banner-screen" aria-live="polite" hidden>
+    <div class="band good">
+      <h2>Einsatz geschafft!</h2>
+      <ul class="scorelist" aria-label="Abschüsse in diesem Einsatz"></ul>
+      <p class="spare" hidden>+1 Panzer</p>
+    </div>
+  </section>
+
+  <section id="failed" class="banner-screen" aria-live="polite" hidden>
+    <div class="band bad">
+      <h2>Alle getroffen</h2>
+      <p class="failed-team"><b></b></p>
     </div>
   </section>
 
   <section id="end" class="dialog-screen" role="dialog" aria-labelledby="end-title" hidden>
     <div class="board">
-      <h2 id="end-title"></h2>
-      <p class="end-sub"></p>
-      <table class="results" role="table"><thead class="visually-hidden" role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Panzer</th><th scope="col" role="columnheader">Abschüsse</th><th scope="col" role="columnheader">Verloren</th></tr></thead><tbody role="rowgroup"></tbody></table>
+      <header class="end-head">
+        <h2 id="end-title"></h2>
+        <p class="end-sub"></p>
+      </header>
+      <div class="end-count">
+        <ul class="tally" aria-label="Zerstörte Feindpanzer"></ul>
+        <p class="tally-none">Kein Feindpanzer zerstört.</p>
+        <p class="sum">Zusammen <b>0</b></p>
+      </div>
+      <div class="medal">
+        <svg viewBox="0 0 80 100" aria-hidden="true">
+          <path class="ribbon-a" d="M14 0h22l16 44-20 8z"/>
+          <path class="ribbon-b" d="M66 0H44L28 44l20 8z"/>
+          <circle class="disc" cx="40" cy="68" r="28"/>
+          <circle class="ring" cx="40" cy="68" r="20"/>
+          <path class="star" d="M40 54l4.100 8.400 9.200 1.300-6.700 6.500 1.600 9.200-8.200-4.400-8.200 4.400 1.600-9.200-6.700-6.500 9.200-1.300z"/>
+        </svg>
+        <p class="medal-name"></p>
+      </div>
+      <ul class="results" aria-label="Abschüsse je Spieler"></ul>
       <div class="actions">
         <button type="button" class="btn btn-solid" id="again"></button>
         <button type="button" class="btn" id="end-lobby">Zur Aufstellung</button>

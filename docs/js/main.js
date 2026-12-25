@@ -1,7 +1,7 @@
-// Zustandsautomat intro → lobby → game → end, feste Schrittweite, Eingaben und Ereignisse.
-import { createGame, startMission, step, drainEvents } from './sim.js';
+// Zustandsautomat lobby → game → end, feste Schrittweite, Eingaben und Ereignisse.
+import { createGame, restartMission, step, drainEvents } from './sim.js';
 import { botInput } from './ai.js';
-import { MISSIONS } from './levels.js';
+import { MISSIONS, FIRST_RUN, enemyTypes } from './levels.js';
 import { createRenderer } from './render.js';
 import { createAudio } from './audio.js';
 import { createInput, viewLabels } from './input.js';
@@ -11,10 +11,10 @@ import {
   decodeLobby, validateClientCommand, createReplica, applyTiles, createSnapshotBuffer, createClock,
   SNAP_MS, SNAP_PAUSED_MS, INPUT_MS,
 } from './net.js';
-import { createUI, ENEMY_NOTES, COLORS, missionName } from './ui.js';
+import { createUI, COLORS, missionName } from './ui.js';
 
 const DT = 1 / 60;
-const STORE = 'kettenreaktion';
+const STORE = 'kettenreaktion3';
 const canvas = document.getElementById('scene');
 const touchLayer = document.getElementById('touch');
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -24,25 +24,25 @@ const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {};
 const saved = { ...load(), ...(window.claude?.hot?.data || {}) };
 const prefs = {
   lives: saved.lives === 'inf' ? Infinity : Number.isInteger(saved.lives) && saved.lives >= 1 && saved.lives <= 10 ? saved.lives : 3,
-  ff: !!saved.ff,
+  ff: saved.ff !== false,       // Treffer untereinander zählen, wie es sich gehört
   sfx: saved.sfx !== false,
   music: saved.music !== false,
   reached: Math.max(0, Math.min(MISSIONS.length - 1, saved.reached | 0)),
-  seenIntro: !!saved.seenIntro,
+  open: !!saved.open,           // Einsatz 21 bis 100 freigespielt
 };
 const serialized = () => ({ ...prefs, lives: prefs.lives === Infinity ? 'inf' : prefs.lives });
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(serialized())); } catch { /* sandbox */ } };
 window.claude?.hot?.snapshot?.(serialized);
 
-let state = 'boot';            // intro | lobby | game | end
+let state = 'boot';            // lobby | game | end
 let game = null;
 let paused = false;
 let seats = [null, null, null, null];   // null | { device, view? }
 let choosing = null;
 let missionPick = prefs.reached;
 let renderer = null, audio = null, input = null, remote = null, ui = null;
-let acc = 0, last = 0, introShown = 0;
-let endT = 0, snapshot = null, loaded = -1;
+let acc = 0, last = 0, endT = 0;
+let killsBefore = [0, 0, 0, 0]; // Abschüsse zu Beginn des Einsatzes
 let remoteInfo = null;         // { url, padUrl, code, error } solange der Dialog offen ist
 let lastSig = '';
 let client = null;             // Mitspieler: Verbindung zum Gastgeber, sonst null
@@ -113,10 +113,6 @@ function onJoin(device) {
   unlock();
   // Enter auf einem fokussierten Knopf drückt den Knopf und lässt niemanden beitreten
   const fromUi = device === 'arrows' && uiPress.kind === 'key' && performance.now() - uiPress.at < 150;
-  if (state === 'intro') {
-    if (device !== 'mouse' && device !== 'touch' && !fromUi) enterLobby();
-    return;
-  }
   if (client || joinModel || state !== 'lobby' || remoteInfo || fromUi || taken(device)) return;
   const free = seats.findIndex((s) => !s);
   if (free >= 0) take(free, device);
@@ -128,20 +124,20 @@ function lobbyModel() {
     const l = client.lobby;
     return {
       client: true, seat: l.seat, seats: l.seats.map((s) => s && { device: s.device }), choosing: null, lives: l.lives, ff: l.ff,
-      sound: prefs.sfx || prefs.music, mission: MISSIONS[l.mission] || MISSIONS[0], missionIndex: Math.min(l.mission, MISSIONS.length - 1),
+      sound: prefs.sfx || prefs.music, missionIndex: Math.min(l.mission, MISSIONS.length - 1),
       reached: l.reached, options: [], labels: labelsFor, touchOnly: coarse.matches,
     };
   }
   return {
     seats, choosing, lives: prefs.lives, ff: prefs.ff, sound: prefs.sfx || prefs.music,
-    mission: MISSIONS[missionPick], missionIndex: missionPick, reached: prefs.reached,
+    missionIndex: missionPick, reached: prefs.reached,
     options: choosing == null ? [] : deviceOptions(), labels: labelsFor, touchOnly: coarse.matches,
   };
 }
 function renderLobby() { ui.lobby(lobbyModel()); }
 function lobbyChanged() {
   const m = lobbyModel();
-  renderer.setLobby({ seats: m.seats.map((s) => s && { bot: s.device === 'bot' }), lives: m.lives });
+  renderer.setLobby({ seats: m.seats.map((s) => s && { bot: s.device === 'bot' }) });
   ui.lobby(m);
   netSync();
 }
@@ -171,33 +167,36 @@ function autoSeat() {
   return changed;
 }
 
+// Handy quer: neben dem Brett ist Platz, also Anzeigen und Knöpfe in die Ecken statt in eine Leiste
+const corners = matchMedia('(orientation: landscape) and (min-aspect-ratio: 17/10) and (max-height: 560px)');
+function placeBar() {
+  const touching = !touchLayer.hidden, onTop = touching || coarse.matches;
+  const bar = Math.max(50, 3 * parseFloat(getComputedStyle(document.documentElement).fontSize)) + 8;
+  const where = onTop && corners.matches ? 'corners' : onTop ? 'top' : 'bottom';
+  document.body.dataset.bar = where;
+  if (where === 'corners') renderer.setInsets(5, 5);
+  else if (where === 'top') renderer.setInsets(bar, touching ? 100 : 8);
+  else renderer.setInsets(8, bar);
+}
+
 function setState(s) {
   state = s;
   document.body.dataset.state = s;
   const touching = s === 'game' && (client ? coarse.matches : seats.some((x) => x?.device === 'touch'));
   touchLayer.hidden = !touching;
   input.setTouchEnabled(touching);
+  if (s === 'game') placeBar();
   input.setActive(s === 'game');
-  input.setLobby(!client && !joinModel && (s === 'intro' || s === 'lobby'));
-  ui.show('intro', s === 'intro');
+  input.setLobby(!client && !joinModel && s === 'lobby');
   ui.show('lobby', s === 'lobby');
   ui.show('hud', s === 'game' || s === 'end');
 }
 
-function enterIntro() {
-  setState('intro');
-  renderer.setMode('intro');
-  introShown = 0;
-  scrollTo(0, 0);
-}
-
 function enterLobby() {
   const fromGame = state === 'game' || state === 'end';
-  prefs.seenIntro = true;
-  save();
   paused = false;
   game = null;
-  ui.pause(null); ui.end(null); ui.cleared(null); ui.briefingFrame(-1);
+  ui.pause(null); ui.end(null); ui.cleared(null); ui.failed(null); ui.briefingFrame(-1);
   setState('lobby');
   autoSeat();
   scrollTo(0, 0);
@@ -212,7 +211,7 @@ function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMi
   if (client) return;
   if (s) seats = [0, 1, 2, 3].map((i) => (s[i] ? { device: s[i].device || (s[i].bot ? 'bot' : 'arrows'), ...(s[i].view ? { view: true } : {}) } : null));
   gen++;
-  ui.pause(null); ui.end(null); ui.cleared(null);
+  ui.pause(null); ui.end(null); ui.cleared(null); ui.failed(null);
   setState('game');
   scrollTo(0, 0);
   document.activeElement?.blur();
@@ -221,49 +220,30 @@ function start({ seats: s, lives = prefs.lives, friendlyFire = prefs.ff, startMi
   game = createGame({
     seats: seats.map((x) => x && { bot: x.device === 'bot' }),
     lives, friendlyFire, startMission: index, seed: seed ?? ((Math.random() * 1e9) | 0),
+    last: prefs.open || index >= FIRST_RUN ? MISSIONS.length - 1 : FIRST_RUN - 1,
   });
-  if (!game.tiles) startMission(game, index);
   renderer.setMode('game');
-  missionBegins();
   dispatch();
 }
 
+// Ansage und Feld, auch bei einer Wiederholung nach „Alle getroffen"
 function missionBegins() {
   const i = game.missionIndex;
-  loaded = i;
   renderer.loadMission(game);
-  if (unlocked) audio.setAct(MISSIONS[i].act);
+  ui.cleared(null); ui.failed(null);
+  ui.briefing({ index: i, retry: game.retry, lives: game.lives, enemies: game.enemies.map((e) => e.type) });
+  if (client || game.retry) return;
   if (i > prefs.reached) { prefs.reached = i; save(); }
-  snapshot = {
-    index: i,
-    players: game.players.map((p) => p && { lives: p.lives, out: p.out, kills: p.kills }),
-  };
-  ui.cleared(null);
-  ui.briefing(i, MISSIONS[i], newEnemies(i, seats.filter(Boolean).length));
-}
-
-// Gegnertypen, die in dieser Mission zum ersten Mal auftauchen
-function newEnemies(index, count) {
-  const present = (m) => new Set([...m.map.join('')]
-    .filter((c) => ENEMY_NOTES[c.toUpperCase()] && (c === c.toUpperCase() || count >= 3))
-    .map((c) => c.toUpperCase()));
-  const before = new Set();
-  for (let i = 0; i < index; i++) present(MISSIONS[i]).forEach((t) => before.add(t));
-  return [...present(MISSIONS[index])].filter((t) => !before.has(t));
+  killsBefore = game.players.map((p) => p?.kills || 0);
 }
 
 function restart() {
-  if (client || !game || !snapshot) return;
+  if (client || !game) return;
   gen++;
-  snapshot.players.forEach((s, i) => {
-    const p = game.players[i];
-    if (p && s) { p.lives = s.lives; p.out = s.out; p.kills = s.kills; }
-  });
   drainEvents(game);
-  startMission(game, snapshot.index);
+  restartMission(game);
   setPaused(false);
   input.setActive(true);
-  missionBegins();
   dispatch();
 }
 
@@ -285,17 +265,17 @@ function dispatch() {
   if (!events.length) return;
   let cleared = null;
   for (const e of events) {
-    if (e.type === 'missionstart') {
-      if (loaded !== e.index) missionBegins();
-    } else if (e.type === 'missionclear') {
+    if (e.type === 'missionstart') missionBegins();
+    else if (e.type === 'missionclear') {
       cleared = {
-        kills: game.players.map((p, i) => p && [i, p.kills - (snapshot.players[i]?.kills || 0)]).filter(Boolean),
-        spare: [4, 9, 14].includes(e.index) && Number.isFinite(game.settings.lives),
+        kills: game.players.map((p, i) => p && [i, p.kills - killsBefore[i]]).filter(Boolean),
+        bonus: events.some((x) => x.type === 'lifegain'),
       };
       ui.cleared({ label: missionName(e.index), ...cleared });
-      loaded = -1;
-    } else if (e.type === 'over' || e.type === 'finale') {
-      endT = 1.4;
+    } else if (e.type === 'missionfail') ui.failed({ left: e.left });
+    else if (e.type === 'over' || e.type === 'finale') {
+      endT = 1.6;
+      if (e.type === 'finale' && !prefs.open) { prefs.open = true; prefs.reached = Math.max(prefs.reached, FIRST_RUN); save(); }
     }
   }
   renderer.handleEvents(events, game);
@@ -321,10 +301,10 @@ function clientButtons() {
 function showEnd() {
   const kind = game.phase === 'finale' ? 'finale' : 'over';
   setState('end');
-  ui.cleared(null);
+  ui.cleared(null); ui.failed(null);
   ui.end({
-    client: !!client,
-    kind, label: missionName(game.missionIndex), name: MISSIONS[game.missionIndex].name,
+    client: !!client, kind, label: missionName(game.missionIndex), unlocked: kind === 'finale' && game.missionIndex === FIRST_RUN - 1,
+    tally: { ...game.tally }, total: Object.values(game.tally).reduce((a, b) => a + b, 0),
     rows: game.players.map((p, i) => p && { i, kills: p.kills, deaths: p.deaths }).filter(Boolean),
   });
   // Fokus erst setzen, wenn niemand mehr die Feuertaste hält
@@ -351,6 +331,7 @@ function setPaused(v) {
   paused = v;
   pausedByClient = false;
   input.setActive(!v);
+  if (v && unlocked) audio.stop();
   if (v) { showPause(); document.getElementById('resume').focus(); }
   else { ui.pause(null); document.activeElement?.blur(); acc = 0; }
   netSync();
@@ -438,7 +419,7 @@ function netSync() {
       if (remote.send(k, msg)) { c.lobby = sig; c.lobbyAt = now; }
     }
     if (screen === 'lobby' || !game) { c.mission = ''; continue; }
-    const key = `${gen}:${game.missionIndex}:${game.tilesVersion}`;
+    const key = `${gen}:${game.missionIndex}:${game.tilesVersion}`; // eine Wiederholung zählt tilesVersion hoch
     if (key !== c.mission) {
       if (remote.send(k, encodeMission(game, { seq: ++seq, gen, at: now, paused }))) { c.mission = key; c.snapAt = now; }
     } else if (now - c.snapAt >= (paused || screen === 'end' ? SNAP_PAUSED_MS : SNAP_MS)) {
@@ -479,7 +460,7 @@ const emptyLobby = () => ({ screen: 'lobby', seat: null, seats: [null, null, nul
 
 function showJoin(model) {
   joinModel = model;
-  input.setLobby(!model && !client && (state === 'intro' || state === 'lobby'));
+  input.setLobby(!model && !client && state === 'lobby');
   ui.join?.(model);
 }
 
@@ -597,21 +578,20 @@ function clientPause(v) {
   if (v === paused) return;
   paused = v;
   input.setActive(!v);
+  if (v && unlocked) audio.stop();
   if (v) showPause();
   else { ui.pause(null); document.activeElement?.blur(); }
 }
 
 function clientMission(m) {
-  if (game && game.gen === m.snap.g && game.missionIndex === m.snap.m) { applyTiles(game, m); return; }
-  const i = m.snap.m;
-  if (i >= MISSIONS.length) return;
+  const s = m.snap;
+  // derselbe Durchgang: nur gesprengter Kork
+  if (game && game.gen === s.g && game.missionIndex === s.m && s.phase !== 'briefing') { applyTiles(game, m); return; }
+  if (s.m >= MISSIONS.length) return;
   game = createReplica(m, MISSIONS);
   client.cleared = null;
   if (client.lobby.screen === 'game' && state !== 'game') clientGame();
-  renderer.loadMission(game);
-  if (unlocked) audio.setAct(MISSIONS[i].act);
-  ui.cleared(null);
-  ui.briefing(i, MISSIONS[i], newEnemies(i, game.players.filter(Boolean).length));
+  missionBegins();
   if (client.lobby.screen === 'end' && state !== 'end') clientEnd();
 }
 
@@ -628,6 +608,7 @@ function clientTimeline(t) {
     if (t - item.at > 1500) continue; // Tab war verdeckt: kein Geknatter nachholen
     renderer.handleEvents(item.events, game);
     if (unlocked) audio.handleEvents(item.events);
+    for (const e of item.events) if (e.type === 'missionfail') ui.failed({ left: e.left });
   }
 }
 
@@ -670,7 +651,7 @@ function syncPhones() {
     if (!remote.pads[k]?.connected) { padStates[k] = ''; continue; }
     const seat = seats.findIndex((s) => s?.device === `phone${k}`);
     const p = game?.players[seat];
-    const lives = p ? p.lives : prefs.lives;
+    const lives = game ? game.lives : prefs.lives;
     const msg = {
       seat: seat < 0 ? null : seat, color: seat < 0 ? '#f4f1e6' : COLORS[seat],
       lives: Number.isFinite(lives) ? lives : 99, alive: p ? p.alive : true,
@@ -720,7 +701,6 @@ function padMenus(before) {
     const hit = (n) => now[n] && !prev[n];
     padPrev[k] = now;
     if (Object.values(now).some(Boolean)) unlock();
-    if (state === 'intro') { if (hit('a')) enterLobby(); return; }
     if (state === 'game' && !paused) return;
     if (state === 'lobby' && !remoteInfo && hit('start')) document.getElementById('kickoff').click();
     if (hit('up')) moveFocus(0, -1);
@@ -744,9 +724,20 @@ function back() {
 
 /* ---------- Schleife ---------- */
 function sound() {
-  const foes = game.enemies.filter((e) => e.alive).length;
-  audio.setIntensity(game.phase === 'play' ? Math.min(1, foes / 8 + game.shells.length / 16) : 0.1);
-  audio.setEngines(game.players.filter((p) => p && p.alive && Math.hypot(p.vx, p.vy) > 0.4).length);
+  audio.follow(game.phase);
+  audio.setEnemies(game.enemies.filter((e) => e.alive).map((e) => e.type));
+  audio.setEngines([...game.players, ...game.enemies].filter((p) => p?.alive && Math.hypot(p.vx, p.vy) > 0.4).length);
+}
+// Ziellinie nur für die Menschen, die auf dieses Bild schauen
+function pointers() {
+  for (let i = 0; i < 4; i++) {
+    const p = game?.players[i];
+    const seat = client ? client.lobby.seats[i] : seats[i];
+    const mine = client ? i === client.lobby.seat : seat && seat.device !== 'bot' && !seat.view;
+    if (state !== 'game' || paused || !p?.alive || !mine) { renderer.setPointer(i, null); continue; }
+    const at = input.pointerFor?.(client ? 'own' : seat.device, i);
+    renderer.setPointer(i, at || { x: p.x + Math.cos(p.aim) * 3.6, y: p.y + Math.sin(p.aim) * 3.6 });
+  }
 }
 function hostAdvance(dt, maxSteps) {
   acc += dt;
@@ -760,10 +751,6 @@ function hostAdvance(dt, maxSteps) {
     if (endT <= 0) showEnd();
   }
 }
-function introTarget() {
-  const max = document.documentElement.scrollHeight - innerHeight;
-  return max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
-}
 
 function frame(t) {
   requestAnimationFrame(frame);
@@ -772,14 +759,7 @@ function frame(t) {
   const before = seats.map((x) => x?.device);
   input.poll();
   padMenus(before);
-  if (state === 'intro') {
-    const target = introTarget();
-    introShown = motion.matches ? target : introShown + (target - introShown) * Math.min(1, dt * 9);
-    if (Math.abs(target - introShown) < 0.001) introShown = target;
-    renderer.setIntro(introShown);
-    ui.intro(introShown, motion.matches);
-    if (introShown >= 0.999) enterLobby();
-  } else if (client) {
+  if (client) {
     clientFrame();
     if (state === 'game' && !paused && unlocked) sound();
   } else if (state === 'game' && !paused) {
@@ -791,19 +771,19 @@ function frame(t) {
   }
   syncPhones();
   netSync();
+  pointers();
   renderer.render(state === 'game' || state === 'end' ? game : null, paused ? 0 : dt);
   if (game && (state === 'game' || state === 'end')) {
-    ui.hud(game, MISSIONS[game.missionIndex], renderer);
+    ui.hud(game, renderer);
     ui.briefingFrame(state === 'game' && game.phase === 'briefing' && !paused ? game.phaseT : -1, motion.matches);
     if (state === 'game' && game.phase !== 'cleared') ui.cleared(null);
+    if (state === 'game' && game.phase !== 'failed') ui.failed(null);
   }
 }
 
 /* ---------- Start ---------- */
 function boot() {
   ui = createUI({
-    skip: () => { enterLobby(); },
-    rewatch: () => { if (!client) enterIntro(); },
     lives: (v) => { if (client) return; prefs.lives = v; save(); lobbyChanged(); },
     friendlyFire: () => { if (client) return; prefs.ff = !prefs.ff; save(); renderLobby(); },
     sound: () => { const v = !(prefs.sfx || prefs.music); prefs.sfx = prefs.music = v; save(); applySound(); renderLobby(); },
@@ -835,7 +815,7 @@ function boot() {
       missionPick = Math.min(prefs.reached, game?.missionIndex ?? missionPick);
       enterLobby();
     },
-    again: () => { if (!client) start({ startMission: game.phase === 'finale' ? 0 : game.missionIndex }); },
+    again: () => { if (!client) start({ startMission: game.phase !== 'finale' ? game.missionIndex : game.missionIndex === FIRST_RUN - 1 ? FIRST_RUN : 0 }); },
     joinOpen: () => showJoin({ state: 'enter', code: '' }),
     join: joinRoom,
     joinLeave: () => { if (client) leaveRoom(); else { showJoin(null); try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandbox */ } } },
@@ -859,11 +839,10 @@ function boot() {
 
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
-    if (state === 'intro' && e.key === 'Enter' && !isControl(document.activeElement)) enterLobby();
-    else if (state === 'game' && (e.key === 'Escape' || e.code === 'KeyP')) togglePause();
+    if (state === 'game' && (e.key === 'Escape' || e.code === 'KeyP')) togglePause();
     else if (e.key === 'Escape' && (remoteInfo || joinModel || choosing != null)) back();
   });
-  addEventListener('resize', () => { renderer.resize(); if (state === 'lobby') renderLobby(); });
+  addEventListener('resize', () => { renderer.resize(); if (state === 'lobby') renderLobby(); else placeBar(); });
   // Mit Mitspielern am eigenen Bild läuft es weiter, auch wenn dieses Fenster nicht vorn ist
   const autoPause = () => { if (!client && state === 'game' && !viewSlots().length) setPaused(true); };
   addEventListener('blur', autoPause);
@@ -882,12 +861,11 @@ function boot() {
   motion.addEventListener?.('change', reduce);
   reduce();
   renderer.resize();
-  renderer.setLobby({ seats: [null, null, null, null], lives: prefs.lives });
+  renderer.setLobby({ seats: [null, null, null, null] });
 
   const joinCode = parseJoinHash(location.hash);
   if (joinCode) joinRoom(joinCode);
-  else if (prefs.seenIntro) enterLobby();
-  else enterIntro();
+  else enterLobby();
   requestAnimationFrame(frame);
 
   window.__nz = {

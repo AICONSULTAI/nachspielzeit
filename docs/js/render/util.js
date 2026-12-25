@@ -1,70 +1,51 @@
-// Gemeinsame Helfer: Konstanten, Zufall, Canvas-Texturen, Geometrie zusammenfügen.
+// Gemeinsame Helfer: Feldmaße, Farben, Zufall, Canvas-Texturen, Geometrie.
 import * as THREE from 'three';
 
-export const W = 26, H = 15, HW = 13, HH = 7.5;
-export const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-export const PLAYER_COLORS = ['#ffc91f', '#ff4fa3', '#2fb4ff', '#a56bff'];
-export const BAND_COLORS = {
-  bunker: '#ff9a2e', spaeher: '#86d92a', kreuzer: '#1fd0b0', ramme: '#ff7043', querschlaeger: '#4a74ff',
-  schild: '#f4f6ff', salve: '#e05ad8', nebler: '#c9a27a', koloss: '#7d45f0',
+import { W, H } from '../sim.js';
+export { W, H };
+export const toX = x => x - W / 2;
+export const toZ = y => y - H / 2;
+export const PLAYER_COLORS = ['#2f6fe4', '#e23a32', '#ff8a1f', '#35cdec'];
+export const TYPE_COLORS = {
+  braun: '#8a5a34', grau: '#74767d', tuerkis: '#1f8f86', gelb: '#e8bf1c', rosa: '#e0578f',
+  gruen: '#3f9b3a', violett: '#7a45b8', weiss: '#f3f1ea', schwarz: '#29292f',
 };
-// Gefahr: Feindgeschosse und Feindkreise, keine Spielerfarbe liegt in der Nähe
-export const DANGER = '#ff2a12';
-// Depots: oben 0/1, unten 2/3; Stellplatz 0 liegt innen, das Tor außen
-export const DEPOT_Z = 9.25, DEPOT_OUT = 13.55;
-export const bayX = (i, k) => CORNERS[i][0] * (1.85 + k * 1.1);
-export const depotZ = i => CORNERS[i][1] * DEPOT_Z;
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
-export const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-export const toX = x => x - HW;
-export const toZ = y => y - HH;
 
 export function rng(seed = 1) {
   let s = seed >>> 0 || 1;
   return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+export function canvas(w, h) { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; }
 
-export function canvasTex(c, { srgb = true, repeat = false, aniso = 8 } = {}) {
+export function canvasTex(c, { srgb = true, repeat = false, aniso = 16 } = {}) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = aniso;
+  t.anisotropy = aniso;                       // Three begrenzt selbst auf das Gerätemaximum
   return t;
 }
 
-// kachelbares Werterauschen 0..1
-export function noiseField(seed) {
-  const r = rng(seed), N = 256, v = new Float32Array(N * N);
-  for (let i = 0; i < v.length; i++) v[i] = r();
-  return (x, y) => {
-    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi;
-    const a = v[(yi & 255) * N + (xi & 255)], b = v[(yi & 255) * N + ((xi + 1) & 255)];
-    const c = v[((yi + 1) & 255) * N + (xi & 255)], d = v[((yi + 1) & 255) * N + ((xi + 1) & 255)];
-    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    return lerp(lerp(a, b, sx), lerp(c, d, sx), sy);
-  };
+// Teil für merge(): Geometrie mit Farbe und Lage
+const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+export function part(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const m = new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(1, 1, 1));
+  return { geo, color, m };
 }
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
-export function matrix(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
-  _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
-  return _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
-}
-
-// Teile mit Vertexfarben zu einer Geometrie verschmelzen
+// Teile mit Vertexfarben zu einer Geometrie verschmelzen (Eingabegeometrien bleiben erhalten)
 export function merge(parts) {
-  let n = 0;
-  const list = parts.map(p => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); if (p.m) g.applyMatrix4(p.m); n += g.attributes.position.count; return { g, c: p.color }; });
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), uv = new Float32Array(n * 2);
-  let o = 0; const c = new THREE.Color();
+  const list = parts.map(p => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); if (p.m) g.applyMatrix4(p.m); return { g, c: p.color }; });
+  const n = list.reduce((a, l) => a + l.g.attributes.position.count, 0);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const c = new THREE.Color();
+  let o = 0;
   for (const { g, c: color } of list) {
     const k = g.attributes.position.count;
     pos.set(g.attributes.position.array, o * 3);
     nor.set(g.attributes.normal.array, o * 3);
-    if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
     c.set(color ?? '#ffffff');
     for (let i = 0; i < k; i++) col.set([c.r, c.g, c.b], (o + i) * 3);
     o += k; g.dispose();
@@ -73,37 +54,12 @@ export function merge(parts) {
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   out.computeBoundingSphere();
   return out;
 }
 
-// Sammelt Teile je Material-Schlüssel und baut daraus wenige Meshes.
-export class Builder {
-  constructor() { this.b = new Map(); }
-  add(key, geo, color, ...t) {
-    if (!this.b.has(key)) this.b.set(key, []);
-    this.b.get(key).push({ geo, color, m: matrix(...t).clone() });
-    return this;
-  }
-  build(materials, { cast = true, receive = true } = {}) {
-    const g = new THREE.Group();
-    for (const [key, parts] of this.b) {
-      const mesh = new THREE.Mesh(merge(parts), materials[key]);
-      mesh.castShadow = cast && !materials[key].userData.noShadow;
-      mesh.receiveShadow = receive && !materials[key].userData.noShadow;
-      mesh.name = key;
-      g.add(mesh);
-    }
-    return g;
-  }
-}
-
-// Quader mit runden Kanten
-const rcache = new Map();
+// Quader mit runden Kanten; die sechs Flächengruppen der BoxGeometry bleiben erhalten
 export function rbox(w, h, d, r = 0.06, seg = 2) {
-  const key = [w, h, d, r, seg].join();
-  if (rcache.has(key)) return rcache.get(key);
   r = Math.min(r, w / 2, h / 2, d / 2);
   const n = seg * 2 + 1;
   const g = new THREE.BoxGeometry(1, 1, 1, n, n, n);
@@ -112,10 +68,9 @@ export function rbox(w, h, d, r = 0.06, seg = 2) {
   for (let i = 0; i < P.count; i++) {
     v.fromBufferAttribute(P, i);
     const a = [v.x, v.y, v.z].map((t, k) => {
-      const idx = Math.round((t + 0.5) * n);             // Raster auf Rundung abbilden
-      const hk = half[k];
-      if (idx <= seg) return -hk + r - r * Math.cos(idx / seg * Math.PI / 2);
-      return hk - r + r * Math.sin((idx - seg - 1) / seg * Math.PI / 2);
+      const idx = Math.round((t + 0.5) * n);
+      if (idx <= seg) return -half[k] + r - r * Math.sin((seg - idx) / seg * Math.PI / 2);
+      return half[k] - r + r * Math.sin((idx - seg - 1) / seg * Math.PI / 2);
     });
     inner.set(...a.map((t, k) => clamp(t, -half[k] + r, half[k] - r)));
     v.set(...a).sub(inner);
@@ -123,32 +78,39 @@ export function rbox(w, h, d, r = 0.06, seg = 2) {
     else v.set(...a);
     P.setXYZ(i, v.x, v.y, v.z);
   }
-  rcache.set(key, g);
   return g;
 }
-const ccache = new Map();
-export function cyl(rt, rb, h, seg = 20, open = false) {
-  const key = [rt, rb, h, seg, open].join();
-  if (!ccache.has(key)) ccache.set(key, new THREE.CylinderGeometry(rt, rb, h, seg, 1, open));
-  return ccache.get(key);
-}
-export const sphere = (r, a = 16, b = 10) => new THREE.SphereGeometry(r, a, b);
-export const torus = (r, t, a = 8, b = 28, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, a, b, arc);
 
-// weicher Lichtfleck
-let _glow;
-export function glowTex() {
-  if (_glow) return _glow;
-  const c = canvas(128, 128), x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+// weicher dunkler Fleck (Kontaktschatten)
+export function blobTexture() {
+  const c = canvas(128, 128), x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-  return (_glow = canvasTex(c));
+  return canvasTex(c, { srgb: false });
 }
 
-export function disposeTree(o, keep) {
-  o.traverse(n => {
-    if (n.geometry && !n.geometry.userData.shared) n.geometry.dispose();
-    for (const m of [].concat(n.material || [])) if (!keep?.has(m) && !m.userData.shared) { m.map?.dispose(); m.dispose(); }
-  });
-  o.removeFromParent();
+// Holzmaserung in ein Rechteck malen (Fasern längs x)
+export function grain(x, r, px, py, w, h, { dark = '120,72,28', light = '255,238,200', lines = h / 3.2, knot = 0.25 } = {}) {
+  x.save(); x.beginPath(); x.rect(px, py, w, h); x.clip();
+  const ph = r() * 9, amp = 1 + r() * h * 0.05, wl = w * (0.25 + r() * 0.4);
+  const kx = px + r() * w, ky = py + h * (0.2 + r() * 0.6), hasKnot = r() < knot;
+  for (let i = 0; i < lines; i++) {
+    const y0 = py + (i + r()) / lines * h, pale = r() < 0.3;
+    x.strokeStyle = `rgba(${pale ? light : dark},${(pale ? 0.18 : 0.07) + r() * 0.16})`;
+    x.lineWidth = 0.7 + r() * (r() < 0.12 ? 4 : 1.6);
+    x.beginPath();
+    for (let s = 0; s <= 24; s++) {
+      const X = px + w * s / 24;
+      let Y = y0 + Math.sin(X / wl * 6.28 + ph + y0 * 0.02) * amp;
+      if (hasKnot) { const dx = (X - kx) / (h * 0.9), dy = Y - ky; Y += Math.sign(dy) * Math.exp(-dx * dx) * h * 0.12 * Math.exp(-Math.abs(dy) / (h * 0.3)); }
+      s ? x.lineTo(X, Y) : x.moveTo(X, Y);
+    }
+    x.stroke();
+  }
+  if (hasKnot) for (let i = 3; i > 0; i--) {
+    x.strokeStyle = `rgba(${dark},${0.16 + 0.1 * (3 - i)})`; x.lineWidth = 1.5;
+    x.beginPath(); x.ellipse(kx, ky, i * h * 0.05, i * h * 0.028, 0, 0, 7); x.stroke();
+  }
+  x.restore();
 }

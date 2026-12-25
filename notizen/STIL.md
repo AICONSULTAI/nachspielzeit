@@ -1,32 +1,35 @@
-# Stil: bunte Spielzeugwelt
+# Stil: Spielzeugpanzer auf dem Holztisch
 
-Fröhliches Konsolenspiel für das Wohnzimmer: rund, bunt, sonnig, knuffig, sofort lesbar. Alles entsteht für dieses
-Spiel. Keine fremden Figuren, Namen, Logos, Fragezeichen-Blöcke, Pilze, Sterne mit Augen, Melodien oder Level.
-Kein Tisch mit Holzklötzen: Die Arenen liegen draußen, in vier Landschaften.
+Schlicht, warm, sauber, sofort lesbar. Man schaut schräg von oben auf ein Spielbrett aus hellem Holz, auf dem Bauklötze
+stehen und kleine Spielzeugpanzer fahren. Wenig Teile, viel Licht. Keine Gesichter, keine Landschaft, kein Konfetti.
 
-## Regeln
+## Bild
 
-1. **Übersicht vor Effekt.** Rot (`#ff2a12`) heißt Gefahr: Feindkreise, Feindgranaten, scharfe Minen. Sonst nichts Rotes
-   auf dem Feld.
-2. Flächen sind glatt und satt gefärbt. Kein Rost, Schmutz, Korn, Riss, Ruß. Schatten sind weich und leicht farbig.
-3. Kanten sind dick und rund. Große Formen, wenige Teile.
-4. Bewegung federt: stauchen, strecken, nachwippen. Nichts blinkt dauerhaft.
-5. Zerstörung ist lustig: Puff, Sternchen, Konfetti, weg. Keine verkohlten Wracks.
+- **Boden:** helle Holzdielen (Ahorn), feine Maserung, dezente Fugen. Grundton `#e9cfa0`. Kettenspuren als zarte, etwas dunklere
+  Doppelspur.
+- **Rand:** Holzleiste rundum, etwas höher als der Boden. Dahinter nur ruhige, weiche Fläche (Creme `#f4e8d2` nach
+  `#e0c79c`), keine Gegenstände.
+- **Holzblock (1):** Würfel, 1 Kachel, Höhe 0,9, kleine runde Fase, Jahresringe/Maserung, `#c98f52` mit leichter Schwankung je
+  Klotz. **Hoher Block (4):** zwei gestapelte Klötze, Höhe 1,7, oberer etwas heller.
+- **Kork (2):** heller Kork `#dfb47a` mit dunklen Sprenkeln, gleiche Form, Höhe 0,9. Muss sich auf den ersten Blick
+  vom Holz unterscheiden.
+- **Loch (3):** rundes, dunkles Bohrloch mit hellem Rand, Tiefe spürbar.
+- **Panzer:** kompakte Spielzeugform. Zwei dunkelgraue Kettenkästen mit runden Enden, farbige Wanne dazwischen mit Fase,
+  flacher runder Turm in etwas hellerem Ton, kurzes dickes Rohr mit Mündungsring. Mattes, lackiertes Holz. Spieler und Feind
+  haben dieselbe Form; Feinde ganz in ihrer Farbe. Spieler tragen einen weißen Streifen über die Wanne und stehen auf
+  einem dünnen Ring in ihrer Farbe mit weißem Rand. Feinde haben keinen Ring.
+- **Geschoss:** helle, kurze Kapsel (`#f4f1e8`, grauer Boden) mit dünner weißer Rauchspur. **Rakete:** schlanker, mit orangefarbener Flamme
+  und dichterer Spur, sofort als schnell erkennbar.
+- **Mine:** flache gelbe Scheibe mit dunklem Rand, blinkt in den letzten 3 s immer schneller rot.
+- **Explosion:** runder weißer Blitz, orange-gelbe Bälle, weicher grauer Rauch, 0,6 s. Mine: gleich, aber so groß wie ihr
+  Wirkradius, damit man ihn lernt.
+- **X-Marke:** zwei gekreuzte Striche in Panzerfarbe, flach auf dem Boden, weiß umrandet bei Spielern.
+- **Licht:** eine warme Hauptlampe von links oben, weiche deutliche Schatten, helle Umgebung. Kein Nebel, kein starkes Bloom.
+- **Kamera:** fest, rund 60° von oben, wenig Perspektive, ganzes Feld immer im Bild.
 
-## Farben
+## Oberfläche
 
-| Rolle | Wert |
-|---|---|
-| Tinte (Schrift, Umrisse, Augen) | `#2b2a55` |
-| Creme (Karten) | `#fffaf0` |
-| Himmel | `#4cc9f5` |
-| Sonne (Hauptknopf) | `#ffb400`, Kante `#d98200` |
-| Wiese | `#6fd14e` |
-| Spieler 1 bis 4: Gelb, Himbeer, Eisblau, Flieder | `#ffc91f`, `#ff4fa3`, `#2fb4ff`, `#a56bff` |
-| Gefahr | `#ff2a12` |
-
-Feindpanzer: Blech in `#5d6788` bis `#7a86ab`, dazu die Bandfarbe des Typs groß auf dem Turm.
-
-## Schrift
-
-`Lilita One` für Titel, Zahlen und Knöpfe. `M PLUS Rounded 1c` 500 und 800 für alles andere. Beide in `vendor/fonts/`.
+Tinte `#3a2a1c`, Papier `#fffaf0`, Holz `#c98f52`, dunkles Holz `#8a5a34`, Hauptknopf Blau `#2f6fe4` (Kante `#1f4fae`), Rot `#e23a32`
+nur für Rot und Fehler. Schrift `Lilita One` für Titel und Zahlen, `M PLUS Rounded 1c` 500/800 für alles andere.
+Ansagen laufen als breite Banderole quer über das Bild. Während des Spiels nur eine schmale Leiste: Einsatz, Panzer des
+Teams, verbleibende Feinde, Abschüsse je Spieler.
